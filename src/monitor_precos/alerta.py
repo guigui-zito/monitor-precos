@@ -48,7 +48,6 @@ def montar_mensagem(avisos: list[Aviso]) -> dict:
         linhas = [f"**{reais(p.preco_centavos)}** na {p.loja}"]
         if p.desconto_pct:
             linhas.append(f"de {reais(p.preco_base_centavos)} (-{p.desconto_pct}%)")
-        linhas.append(f"Seu limite: {reais(a.jogo.limite_centavos or 0)}")
         embed = {
             "title": a.jogo.nome,
             "url": p.url,

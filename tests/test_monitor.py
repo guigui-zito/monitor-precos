@@ -145,6 +145,7 @@ def test_mensagem_e_envio_para_o_discord():
     embed = msg["embeds"][0]
     assert embed["title"] == WITCHER.nome
     assert embed["image"] == {"url": "https://img/capa.jpg"}
+    assert "limite" not in embed["description"]
     assert "R$ 25,99" in embed["description"] and "-84%" in embed["description"]
     assert embed["url"] == "https://gog/x"
 
