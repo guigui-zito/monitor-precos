@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import sqlite3
-
 import pandas as pd
+from sqlalchemy.engine import Engine
 
 from .config import Jogo
 
 
-def carregar(con: sqlite3.Connection) -> pd.DataFrame:
+def carregar(con: Engine) -> pd.DataFrame:
     df = pd.read_sql_query(
         "SELECT jogo, loja, dia, preco_centavos, preco_base_centavos, desconto_pct, url FROM precos",
         con,

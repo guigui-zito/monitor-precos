@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import altair as alt
 import pandas as pd
 import streamlit as st
 
 from monitor_precos import analise, banco
-from monitor_precos.config import BANCO_EXEMPLO, caminho_banco, carregar_jogos
+from monitor_precos.config import BANCO_EXEMPLO, carregar_env, carregar_jogos, destino_banco
 
 st.set_page_config(page_title="Monitor de preços de jogos", page_icon="🎮", layout="wide")
 
@@ -20,18 +23,32 @@ def brl(v: float | None) -> str:
     return ("R$ {:,.2f}".format(v)).replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-@st.cache_data(ttl=300)
-def ler(caminho: str) -> tuple[pd.DataFrame, bool]:
-    con = banco.conectar(caminho)
-    df = analise.carregar(con)
-    exemplo = banco.eh_exemplo(con)
-    con.close()
-    return df, exemplo
+def segredos_do_streamlit_cloud() -> None:
+    try:
+        url = st.secrets.get("DATABASE_URL")
+    except Exception:  # sem secrets.toml o Streamlit levanta erro em vez de devolver vazio
+        return
+    if url:
+        os.environ.setdefault("DATABASE_URL", url)
 
+
+@st.cache_data(ttl=600, show_spinner="Carregando preços...")
+def ler(destino: str) -> tuple[pd.DataFrame, bool]:
+    # criar_tabelas=False: na nuvem o painel usa um usuário só de leitura.
+    con = banco.conectar(destino, criar_tabelas=False)
+    try:
+        return analise.carregar(con), banco.eh_exemplo(con)
+    finally:
+        con.dispose()
+
+
+carregar_env()
+segredos_do_streamlit_cloud()
+real = destino_banco()
 
 opcoes = {}
-if caminho_banco().exists():
-    opcoes["Coleta real"] = caminho_banco()
+if "://" in real or Path(real).exists():
+    opcoes["Coleta real"] = real
 if BANCO_EXEMPLO.exists():
     opcoes["Dados de exemplo (simulados)"] = BANCO_EXEMPLO
 if not opcoes:
@@ -62,6 +79,8 @@ if df.empty:
 ultimo_dia = df["dia"].max()
 dias = df["dia"].nunique()
 st.caption(f"Steam e GOG, preços em reais · {dias} dia(s) de histórico · última coleta em {ultimo_dia:%d/%m/%Y}")
+if not exemplo and dias < 7 and BANCO_EXEMPLO.exists():
+    st.info(f"A coleta real começou em {df['dia'].min():%d/%m/%Y}. Para ver o painel com um histórico longo, escolha os dados de exemplo na barra lateral.")
 
 comp = analise.comparacao(df, jogos)
 qued = analise.quedas(df)

@@ -8,7 +8,8 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parents[2]
 ARQUIVO_JOGOS = RAIZ / "jogos.toml"
 BANCO_PADRAO = RAIZ / "dados" / "precos.db"
-BANCO_EXEMPLO = RAIZ / "dados" / "exemplo.db"
+# Fica versionado para o painel publicado ter algo a mostrar enquanto o histórico real é curto.
+BANCO_EXEMPLO = RAIZ / "exemplo" / "exemplo.db"
 
 
 @dataclass(frozen=True)
@@ -56,5 +57,14 @@ def carregar_env(caminho: Path = RAIZ / ".env") -> None:
         os.environ.setdefault(chave.strip(), valor.strip().strip('"').strip("'"))
 
 
-def caminho_banco() -> Path:
-    return Path(os.environ.get("MONITOR_DB", BANCO_PADRAO))
+def destino_banco() -> str:
+    """DATABASE_URL (Postgres na nuvem) > MONITOR_DB (outro arquivo SQLite) > dados/precos.db."""
+    return os.environ.get("DATABASE_URL") or os.environ.get("MONITOR_DB") or str(BANCO_PADRAO)
+
+
+def descrever_destino(destino: str) -> str:
+    """Para logs: nunca mostra a senha de uma URL de banco."""
+    if "://" in destino:
+        esquema, resto = destino.split("://", 1)
+        return f"{esquema}://{resto.rsplit('@', 1)[-1].split('?')[0]}"
+    return destino

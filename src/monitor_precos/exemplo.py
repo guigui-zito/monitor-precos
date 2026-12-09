@@ -1,4 +1,4 @@
-"""Comando `gerar-exemplo`: cria dados/exemplo.db com 90 dias de histórico SIMULADO.
+"""Comando `gerar-exemplo`: cria exemplo/exemplo.db com 90 dias de histórico SIMULADO.
 
 Serve para demonstrar o dashboard antes de existir histórico real. Os preços partem
 dos últimos preços reais coletados (se houver) e recebem promoções inventadas.
@@ -10,9 +10,10 @@ from __future__ import annotations
 import random
 import sys
 from datetime import date, timedelta
+from pathlib import Path
 
 from . import banco
-from .config import BANCO_EXEMPLO, carregar_jogos, caminho_banco
+from .config import BANCO_EXEMPLO, carregar_jogos, destino_banco
 from .lojas import Preco
 
 DIAS = 90
@@ -20,18 +21,14 @@ PROMOCOES = [(0.25, 7), (0.40, 10), (0.50, 5), (0.60, 14), (0.75, 4)]  # (descon
 
 
 def precos_base() -> dict[tuple[str, str], tuple[int, str]]:
-    real = caminho_banco()
-    if not real.exists():
+    destino = destino_banco()
+    if "://" not in destino and not Path(destino).exists():
         return {}
-    con = banco.conectar(real)
-    linhas = con.execute(
-        """
-        SELECT jogo, loja, preco_base_centavos, url FROM precos p
-        WHERE dia = (SELECT MAX(dia) FROM precos q WHERE q.jogo = p.jogo AND q.loja = p.loja)
-        """
-    ).fetchall()
-    con.close()
-    return {(r["jogo"], r["loja"]): (r["preco_base_centavos"], r["url"]) for r in linhas}
+    con = banco.conectar(destino)
+    try:
+        return banco.ultimos_precos_base(con)
+    finally:
+        con.dispose()
 
 
 def simular(base: int, rng: random.Random, promo_no_ultimo_dia: bool = False) -> list[tuple[int, int]]:
@@ -75,7 +72,7 @@ def main() -> int:
                 dia = hoje - timedelta(days=DIAS - 1 - i)
                 banco.salvar(con, [Preco(jogo.nome, loja, preco, base, desc, url)], dia)
                 total += 1
-    con.close()
+    con.dispose()
     print(f"{total} preços SIMULADOS gravados em {BANCO_EXEMPLO} (marcado como dados de exemplo).")
     return 0
 

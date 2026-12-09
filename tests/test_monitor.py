@@ -1,13 +1,16 @@
 import json
+import os
+import uuid
 from datetime import date
 
 import httpx
 import pytest
+import sqlalchemy as sa
 
 from monitor_precos import analise, banco
 from monitor_precos.alerta import deve_avisar, enviar_discord, montar_mensagem, reais, Aviso
 from monitor_precos.coleta import coletar_tudo
-from monitor_precos.config import Jogo, carregar_jogos
+from monitor_precos.config import Jogo, carregar_jogos, descrever_destino
 from monitor_precos.lojas import Preco, coletar_gog, coletar_steam, novo_cliente
 
 WITCHER = Jogo("The Witcher 3: Wild Hunt", 292030, "the_witcher_3_wild_hunt_game_of_the_year_edition", 3000)
@@ -178,3 +181,49 @@ def test_comparacao_e_quedas():
     assert list(q["loja"]) == ["Steam"]
     assert q.iloc[0]["queda_pct"] == 50.0
     assert bool(q.iloc[0]["menor_ja_visto"])
+
+
+def test_url_do_banco():
+    assert banco.url_do_banco("postgresql://u:s@host/db?sslmode=require").startswith("postgresql+psycopg://")
+    assert banco.url_do_banco(":memory:") == "sqlite://"
+
+
+def test_logs_nao_mostram_senha_do_banco():
+    assert descrever_destino("postgresql://usuario:segredo@ep-x.neon.tech/neondb?sslmode=require") == (
+        "postgresql://ep-x.neon.tech/neondb"
+    )
+
+
+@pytest.fixture
+def postgres():
+    """Roda só com TEST_DATABASE_URL definido; usa um schema descartável para não tocar nos dados reais."""
+    url = os.environ.get("TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("TEST_DATABASE_URL não definido")
+    schema = f"teste_{uuid.uuid4().hex[:8]}"
+    admin = sa.create_engine(banco.url_do_banco(url))
+    with admin.begin() as c:
+        c.execute(sa.text(f"CREATE SCHEMA {schema}"))
+    engine = sa.create_engine(banco.url_do_banco(url), connect_args={"options": f"-csearch_path={schema}"})
+    with engine.begin() as c:
+        for comando in banco.ESQUEMA:
+            c.execute(sa.text(comando))
+    yield engine
+    engine.dispose()
+    with admin.begin() as c:
+        c.execute(sa.text(f"DROP SCHEMA {schema} CASCADE"))
+    admin.dispose()
+
+
+def test_fluxo_completo_no_postgres(postgres):
+    d1, d2 = date(2026, 12, 1), date(2026, 12, 2)
+    banco.salvar(postgres, [preco(5000)], d1)
+    banco.salvar(postgres, [preco(5000)], d1)
+    assert deve_avisar(postgres, WITCHER, preco(2999), d2)
+    banco.salvar(postgres, [preco(2999)], d2)
+    banco.registrar_alerta(postgres, WITCHER.nome, "Steam", d2, 2999)
+    assert not deve_avisar(postgres, WITCHER, preco(2999), d2)
+    assert len(banco.historico(postgres, WITCHER.nome, "Steam")) == 2
+    assert len(analise.carregar(postgres)) == 2
+    banco.marcar_exemplo(postgres)
+    assert banco.eh_exemplo(postgres)

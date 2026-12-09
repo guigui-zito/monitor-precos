@@ -5,11 +5,11 @@ voltado para acima do limite e cruzado o limite outra vez.
 
 from __future__ import annotations
 
-import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
 import httpx
+from sqlalchemy.engine import Engine
 
 from . import banco
 from .config import Jogo
@@ -22,7 +22,7 @@ class Aviso:
     preco: Preco
 
 
-def deve_avisar(con: sqlite3.Connection, jogo: Jogo, preco: Preco, dia: date) -> bool:
+def deve_avisar(con: Engine, jogo: Jogo, preco: Preco, dia: date) -> bool:
     limite = jogo.limite_centavos
     if limite is None or preco.preco_centavos > limite:
         return False
@@ -33,15 +33,7 @@ def deve_avisar(con: sqlite3.Connection, jogo: Jogo, preco: Preco, dia: date) ->
         return preco.preco_centavos < anterior["preco_centavos"]
     if preco.preco_centavos < anterior["preco_centavos"]:
         return True
-    voltou_a_subir = con.execute(
-        """
-        SELECT 1 FROM precos
-        WHERE jogo = ? AND loja = ? AND dia > ? AND dia < ? AND preco_centavos > ?
-        LIMIT 1
-        """,
-        (jogo.nome, preco.loja, anterior["dia"], dia.isoformat(), limite),
-    ).fetchone()
-    return voltou_a_subir is not None
+    return banco.subiu_acima_de(con, jogo.nome, preco.loja, anterior["dia"], dia.isoformat(), limite)
 
 
 def reais(centavos: int) -> str:

@@ -11,7 +11,7 @@ import httpx
 
 from . import banco
 from .alerta import Aviso, deve_avisar, enviar_discord, montar_mensagem, reais
-from .config import carregar_env, carregar_jogos, caminho_banco
+from .config import carregar_env, carregar_jogos, descrever_destino, destino_banco
 from .lojas import LOJAS, ErroLoja, Preco, novo_cliente
 
 
@@ -54,9 +54,10 @@ def main(argv: list[str] | None = None) -> int:
     with novo_cliente() as cliente:
         precos, avisos_coleta = coletar_tudo(cliente, jogos)
 
-    con = banco.conectar(caminho_banco())
+    destino = descrever_destino(destino_banco())
+    con = banco.conectar(destino_banco())
     if banco.eh_exemplo(con):
-        print(f"{caminho_banco()} contém dados de exemplo; use outro banco para dados reais.")
+        print(f"{destino} contém dados de exemplo; use outro banco para dados reais.")
         return 2
 
     # Decide os alertas antes de gravar o dia, para comparar com o histórico anterior.
@@ -64,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     alertas = [Aviso(por_nome[p.jogo], p) for p in precos if deve_avisar(con, por_nome[p.jogo], p, hoje)]
     banco.salvar(con, precos, hoje)
 
-    print(f"{hoje:%d/%m/%Y}: {len(precos)} preços gravados em {caminho_banco()}")
+    print(f"{hoje:%d/%m/%Y}: {len(precos)} preços gravados em {destino}")
     for p in sorted(precos, key=lambda p: (p.jogo, p.loja)):
         desc = f"  (-{p.desconto_pct}%)" if p.desconto_pct else ""
         print(f"  {p.jogo:<34} {p.loja:<6} {reais(p.preco_centavos):>12}{desc}")
@@ -86,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
     elif not alertas:
         print("Nenhum jogo novo abaixo do limite.")
 
-    con.close()
+    con.dispose()
     return 0 if precos else 1
 
 
