@@ -1,0 +1,53 @@
+# Jogos monitorados.
+#
+# nome         nome exibido no dashboard e no alerta
+# steam_appid  número na URL da loja: store.steampowered.com/app/<steam_appid>/
+# gog_slug     trecho final da URL da GOG: gog.com/pt/game/<gog_slug> (opcional)
+# limite       preço em reais: abaixo ou igual a ele, sai um alerta no Discord
+
+[[jogo]]
+nome = "The Witcher 3: Wild Hunt"
+steam_appid = 292030
+gog_slug = "the_witcher_3_wild_hunt_game_of_the_year_edition"
+limite = 30.00
+
+[[jogo]]
+nome = "Cyberpunk 2077"
+steam_appid = 1091500
+gog_slug = "cyberpunk_2077"
+limite = 70.00
+
+[[jogo]]
+nome = "Baldur's Gate 3"
+steam_appid = 1086940
+gog_slug = "baldurs_gate_iii"
+limite = 120.00
+
+[[jogo]]
+nome = "Stardew Valley"
+steam_appid = 413150
+gog_slug = "stardew_valley"
+limite = 15.00
+
+[[jogo]]
+nome = "Hades"
+steam_appid = 1145360
+limite = 30.00
+
+[[jogo]]
+nome = "Disco Elysium - The Final Cut"
+steam_appid = 632470
+gog_slug = "disco_elysium"
+limite = 25.00
+
+[[jogo]]
+nome = "Hollow Knight"
+steam_appid = 367520
+gog_slug = "hollow_knight"
+limite = 20.00
+
+[[jogo]]
+nome = "Terraria"
+steam_appid = 105600
+gog_slug = "terraria"
+limite = 10.00

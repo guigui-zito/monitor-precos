@@ -1,0 +1,180 @@
+import json
+from datetime import date
+
+import httpx
+import pytest
+
+from monitor_precos import analise, banco
+from monitor_precos.alerta import deve_avisar, enviar_discord, montar_mensagem, reais, Aviso
+from monitor_precos.coleta import coletar_tudo
+from monitor_precos.config import Jogo, carregar_jogos
+from monitor_precos.lojas import Preco, coletar_gog, coletar_steam, novo_cliente
+
+WITCHER = Jogo("The Witcher 3: Wild Hunt", 292030, "the_witcher_3_wild_hunt_game_of_the_year_edition", 3000)
+GRATIS = Jogo("Jogo Gratuito", 570, None, None)
+
+STEAM_RESP = {
+    "292030": {
+        "success": True,
+        "data": {
+            "price_overview": {
+                "currency": "BRL",
+                "initial": 12999,
+                "final": 2599,
+                "discount_percent": 80,
+            }
+        },
+    },
+    "570": {"success": True, "data": []},
+}
+
+GOG_RESP = {
+    "products": [
+        {"slug": "the_witcher_3_wild_hunt_complete_edition", "price": {}},
+        {
+            "slug": "the_witcher_3_wild_hunt_game_of_the_year_edition",
+            "price": {
+                "finalMoney": {"amount": "35.99", "currency": "BRL"},
+                "baseMoney": {"amount": "159.99", "currency": "BRL"},
+            },
+        },
+    ]
+}
+
+
+def transporte(rotas: dict[str, tuple[int, object]], chamadas: list | None = None):
+    def handler(req: httpx.Request) -> httpx.Response:
+        if chamadas is not None:
+            chamadas.append(req)
+        for trecho, (status, corpo) in rotas.items():
+            if trecho in str(req.url):
+                return httpx.Response(status, json=corpo)
+        return httpx.Response(404, json={})
+
+    return httpx.MockTransport(handler)
+
+
+
+
+def test_steam_le_preco_e_ignora_gratuito():
+    chamadas = []
+    with novo_cliente(transporte({"steampowered": (200, STEAM_RESP)}, chamadas)) as c:
+        precos, avisos = coletar_steam(c, [WITCHER, GRATIS])
+    assert precos == [
+        Preco(WITCHER.nome, "Steam", 2599, 12999, 80, "https://store.steampowered.com/app/292030/")
+    ]
+    assert avisos and "Jogo Gratuito" in avisos[0]
+    # um único pedido para os dois jogos, com preços do Brasil
+    assert len(chamadas) == 1
+    assert chamadas[0].url.params["cc"] == "br"
+    assert chamadas[0].url.params["appids"] == "292030,570"
+
+
+def test_gog_escolhe_produto_pelo_slug():
+    chamadas = []
+    with novo_cliente(transporte({"catalog.gog": (200, GOG_RESP)}, chamadas)) as c:
+        precos, avisos = coletar_gog(c, [WITCHER])
+    assert avisos == []
+    assert precos[0].preco_centavos == 3599
+    assert precos[0].preco_base_centavos == 15999
+    assert precos[0].desconto_pct == 78
+    assert chamadas[0].url.params["query"] == "like:The Witcher 3"
+
+
+def test_loja_fora_do_ar_nao_derruba_as_outras():
+    rotas = {"steampowered": (503, {}), "catalog.gog": (200, GOG_RESP)}
+    with novo_cliente(transporte(rotas)) as c:
+        precos, avisos = coletar_tudo(c, [WITCHER])
+    assert [p.loja for p in precos] == ["GOG"]
+    assert any("Steam: falhou" in a for a in avisos)
+
+
+def test_jogos_toml_do_projeto_e_valido():
+    jogos = carregar_jogos()
+    assert len(jogos) >= 5
+    assert all(j.steam_appid for j in jogos)
+
+
+
+
+def preco(valor: int, loja: str = "Steam") -> Preco:
+    return Preco(WITCHER.nome, loja, valor, 12999, 0, "u")
+
+
+def test_salvar_no_mesmo_dia_atualiza_sem_duplicar():
+    con = banco.conectar(":memory:")
+    banco.salvar(con, [preco(5000)], date(2026, 12, 1))
+    banco.salvar(con, [preco(4000)], date(2026, 12, 1))
+    linhas = banco.historico(con, WITCHER.nome, "Steam")
+    assert [(r["dia"], r["preco_centavos"]) for r in linhas] == [("2026-12-01", 4000)]
+
+
+
+
+def test_alerta_dispara_uma_vez_e_rearma_quando_volta_a_subir():
+    con = banco.conectar(":memory:")
+    d1, d2, d3, d4, d5 = (date(2026, 12, d) for d in range(1, 6))
+
+    assert not deve_avisar(con, WITCHER, preco(5000), d1)  # acima do limite
+
+    assert deve_avisar(con, WITCHER, preco(2999), d2)  # cruzou o limite
+    banco.salvar(con, [preco(2999)], d2)
+    banco.registrar_alerta(con, WITCHER.nome, "Steam", d2, 2999)
+
+    assert not deve_avisar(con, WITCHER, preco(2999), d3)  # mesmo preço: não repete
+    banco.salvar(con, [preco(2999)], d3)
+    assert deve_avisar(con, WITCHER, preco(2499), d3)  # caiu mais: avisa de novo
+
+    banco.salvar(con, [preco(5000)], d4)  # promoção acabou
+    assert deve_avisar(con, WITCHER, preco(2999), d5)  # voltou a cruzar o limite
+
+
+def test_alerta_sem_limite_nunca_dispara():
+    con = banco.conectar(":memory:")
+    p = Preco(GRATIS.nome, "Steam", 0, 0, 0, "u")
+    assert not deve_avisar(con, GRATIS, p, date(2026, 12, 1))
+
+
+def test_mensagem_e_envio_para_o_discord():
+    msg = montar_mensagem([Aviso(WITCHER, Preco(WITCHER.nome, "GOG", 2599, 15999, 84, "https://gog/x"))])
+    embed = msg["embeds"][0]
+    assert "The Witcher 3" in embed["title"]
+    assert "R$ 25,99" in embed["description"] and "-84%" in embed["description"]
+    assert embed["url"] == "https://gog/x"
+
+    recebidos = []
+
+    def handler(req):
+        recebidos.append(json.loads(req.content))
+        return httpx.Response(204)
+
+    enviar_discord("https://discord.test/webhook", msg, transport=httpx.MockTransport(handler))
+    assert recebidos == [msg]
+
+    with pytest.raises(RuntimeError):
+        enviar_discord("https://discord.test/webhook", msg, transport=httpx.MockTransport(lambda r: httpx.Response(401)))
+
+
+def test_formato_em_reais():
+    assert reais(123456) == "R$ 1.234,56"
+    assert reais(999) == "R$ 9,99"
+
+
+
+
+def test_comparacao_e_quedas():
+    con = banco.conectar(":memory:")
+    banco.salvar(con, [preco(5000, "Steam"), preco(4500, "GOG")], date(2026, 12, 1))
+    banco.salvar(con, [preco(2500, "Steam"), preco(4500, "GOG")], date(2026, 12, 2))
+    df = analise.carregar(con)
+
+    comp = analise.comparacao(df, [WITCHER]).iloc[0]
+    assert comp["melhor_loja"] == "Steam"
+    assert comp["melhor_preco"] == 25.0
+    assert comp["economia"] == 20.0
+    assert bool(comp["abaixo_do_limite"])
+
+    q = analise.quedas(df)
+    assert list(q["loja"]) == ["Steam"]
+    assert q.iloc[0]["queda_pct"] == 50.0
+    assert bool(q.iloc[0]["menor_ja_visto"])
