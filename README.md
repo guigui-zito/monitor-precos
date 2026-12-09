@@ -26,7 +26,7 @@ GitHub Actions (todo dia, 10h)            Neon (PostgreSQL)            Streamlit
   - gráfico do histórico de cada jogo, com o limite desenhado.
 - **Avisa no Discord** quando o preço fica abaixo ou igual ao limite. O aviso não se repete todo dia. Ele volta a sair quando o preço cai mais ou quando sai e volta para baixo do limite.
 
-  ![Mensagem de teste do alerta no Discord](docs/alerta-discord-teste.png)
+  <img src="docs/alerta-discord-steam.png" alt="Alerta no Discord: Cyberpunk 2077 na Steam" width="400"> <img src="docs/alerta-discord-gog.png" alt="Alerta no Discord: The Witcher 3 na GOG" width="400">
 - **Continua funcionando** se uma loja sair do ar: ela aparece como aviso e a outra é coletada normalmente. Se nenhuma loja responder, a execução falha e o GitHub avisa por e-mail.
 
 ### Segurança
