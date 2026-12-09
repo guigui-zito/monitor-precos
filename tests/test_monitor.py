@@ -11,7 +11,7 @@ from monitor_precos import analise, banco
 from monitor_precos.alerta import deve_avisar, enviar_discord, montar_mensagem, reais, Aviso
 from monitor_precos.coleta import coletar_tudo
 from monitor_precos.config import Jogo, carregar_jogos, descrever_destino
-from monitor_precos.lojas import Preco, coletar_gog, coletar_steam, novo_cliente
+from monitor_precos.lojas import Preco, capa_steam, coletar_gog, coletar_steam, novo_cliente
 
 WITCHER = Jogo("The Witcher 3: Wild Hunt", 292030, "the_witcher_3_wild_hunt_game_of_the_year_edition", 3000)
 GRATIS = Jogo("Jogo Gratuito", 570, None, None)
@@ -36,6 +36,7 @@ GOG_RESP = {
         {"slug": "the_witcher_3_wild_hunt_complete_edition", "price": {}},
         {
             "slug": "the_witcher_3_wild_hunt_game_of_the_year_edition",
+            "coverHorizontal": "https://images.gog-statics.com/witcher.png",
             "price": {
                 "finalMoney": {"amount": "35.99", "currency": "BRL"},
                 "baseMoney": {"amount": "159.99", "currency": "BRL"},
@@ -81,6 +82,7 @@ def test_gog_escolhe_produto_pelo_slug():
     assert precos[0].preco_centavos == 3599
     assert precos[0].preco_base_centavos == 15999
     assert precos[0].desconto_pct == 78
+    assert precos[0].capa == "https://images.gog-statics.com/witcher.png"
     assert chamadas[0].url.params["query"] == "like:The Witcher 3"
 
 
@@ -139,9 +141,10 @@ def test_alerta_sem_limite_nunca_dispara():
 
 
 def test_mensagem_e_envio_para_o_discord():
-    msg = montar_mensagem([Aviso(WITCHER, Preco(WITCHER.nome, "GOG", 2599, 15999, 84, "https://gog/x"))])
+    msg = montar_mensagem([Aviso(WITCHER, Preco(WITCHER.nome, "GOG", 2599, 15999, 84, "https://gog/x", "https://img/capa.jpg"))])
     embed = msg["embeds"][0]
-    assert "The Witcher 3" in embed["title"]
+    assert embed["title"] == WITCHER.nome
+    assert embed["image"] == {"url": "https://img/capa.jpg"}
     assert "R$ 25,99" in embed["description"] and "-84%" in embed["description"]
     assert embed["url"] == "https://gog/x"
 
@@ -227,3 +230,16 @@ def test_fluxo_completo_no_postgres(postgres):
     assert len(analise.carregar(postgres)) == 2
     banco.marcar_exemplo(postgres)
     assert banco.eh_exemplo(postgres)
+
+
+def test_capa_da_steam_usa_a_api_e_tem_reserva():
+    resp = {"292030": {"success": True, "data": {"header_image": "https://cdn/hash/header.jpg"}}}
+    with novo_cliente(transporte({"steampowered": (200, resp)})) as c:
+        assert capa_steam(c, 292030) == "https://cdn/hash/header.jpg"
+    with novo_cliente(transporte({"steampowered": (500, None)})) as c:
+        assert capa_steam(c, 292030).endswith("/apps/292030/header.jpg")
+
+
+def test_mensagem_sem_capa_nao_tem_imagem():
+    msg = montar_mensagem([Aviso(WITCHER, preco(2599))])
+    assert "image" not in msg["embeds"][0]

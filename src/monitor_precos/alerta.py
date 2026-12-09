@@ -49,14 +49,15 @@ def montar_mensagem(avisos: list[Aviso]) -> dict:
         if p.desconto_pct:
             linhas.append(f"de {reais(p.preco_base_centavos)} (-{p.desconto_pct}%)")
         linhas.append(f"Seu limite: {reais(a.jogo.limite_centavos or 0)}")
-        embeds.append(
-            {
-                "title": f"{a.jogo.nome} abaixo do limite",
-                "url": p.url,
-                "description": "\n".join(linhas),
-                "color": 0x2E9D5B,
-            }
-        )
+        embed = {
+            "title": a.jogo.nome,
+            "url": p.url,
+            "description": "\n".join(linhas),
+            "color": 0x2E9D5B,
+        }
+        if p.capa:
+            embed["image"] = {"url": p.capa}
+        embeds.append(embed)
     conteudo = f"{len(avisos)} jogo(s) abaixo do limite" if len(avisos) > 1 else None
     msg: dict = {"username": "Monitor de preços", "embeds": embeds}
     if conteudo:

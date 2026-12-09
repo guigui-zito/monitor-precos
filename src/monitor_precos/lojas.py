@@ -26,6 +26,7 @@ class Preco:
     preco_base_centavos: int
     desconto_pct: int
     url: str
+    capa: str | None = None  # só usada no alerta, não vai para o banco
 
 
 class ErroLoja(Exception):
@@ -142,11 +143,27 @@ def _ler_gog(jogo: Jogo, produto: dict) -> Preco | None:
         preco_base_centavos=base_c,
         desconto_pct=desconto,
         url=f"https://www.gog.com/pt/game/{jogo.gog_slug}",
+        capa=produto.get("coverHorizontal"),
     )
 
 
 def _centavos(valor: str | float) -> int:
     return int((Decimal(str(valor)) * 100).to_integral_value())
+
+
+def capa_steam(cliente: httpx.Client, appid: int) -> str:
+    """Uma chamada por jogo: o filtro "basic" não aceita vários appids de uma vez, por isso só é usado no alerta."""
+    padrao = f"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{appid}/header.jpg"
+    try:
+        resp = cliente.get(
+            "https://store.steampowered.com/api/appdetails",
+            params={"appids": appid, "cc": "br", "filters": "basic"},
+        )
+        dados = (resp.json() or {}).get(str(appid)) or {}
+        # Jogos novos têm a imagem num caminho com hash; o caminho fixo serve de reserva.
+        return (dados.get("data") or {}).get("header_image") or padrao
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return padrao
 
 
 LOJAS = {

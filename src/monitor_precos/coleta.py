@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from dataclasses import replace
 from datetime import date
 
 import httpx
@@ -12,7 +13,7 @@ import httpx
 from . import banco
 from .alerta import Aviso, deve_avisar, enviar_discord, montar_mensagem, reais
 from .config import carregar_env, carregar_jogos, descrever_destino, destino_banco
-from .lojas import LOJAS, ErroLoja, Preco, novo_cliente
+from .lojas import LOJAS, ErroLoja, Preco, capa_steam, novo_cliente
 
 
 def coletar_tudo(cliente: httpx.Client, jogos) -> tuple[list[Preco], list[str]]:
@@ -64,6 +65,14 @@ def main(argv: list[str] | None = None) -> int:
     por_nome = {j.nome: j for j in jogos}
     alertas = [Aviso(por_nome[p.jogo], p) for p in precos if deve_avisar(con, por_nome[p.jogo], p, hoje)]
     banco.salvar(con, precos, hoje)
+    if alertas and not args.sem_alerta:
+        with novo_cliente() as cliente:
+            alertas = [
+                Aviso(a.jogo, replace(a.preco, capa=capa_steam(cliente, a.jogo.steam_appid)))
+                if a.preco.capa is None and a.preco.loja == "Steam" and a.jogo.steam_appid
+                else a
+                for a in alertas
+            ]
 
     print(f"{hoje:%d/%m/%Y}: {len(precos)} preços gravados em {destino}")
     for p in sorted(precos, key=lambda p: (p.jogo, p.loja)):
