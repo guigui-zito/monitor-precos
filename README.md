@@ -16,6 +16,8 @@ Coleta todo dia os preços de uma lista de jogos de PC na **Steam** e na **GOG**
   - comparação entre as lojas: onde está mais barato, a diferença, o mínimo histórico e o seu limite;
   - gráfico do histórico de cada jogo, com o limite desenhado.
 - **Avisa no Discord** quando o preço fica abaixo ou igual ao limite. O aviso não se repete todo dia. Ele volta a sair quando o preço cai mais ou quando sai e volta para baixo do limite.
+
+  ![Mensagem de teste do alerta no Discord](docs/alerta-discord-teste.png)
 - **Continua funcionando** se uma loja sair do ar: ela aparece como aviso e a outra é coletada normalmente.
 
 ## Tecnologias
