@@ -1,0 +1,53 @@
+# Tracked games.
+#
+# name         shown on the dashboard and in alerts
+# steam_appid  number in the store URL: store.steampowered.com/app/<steam_appid>/
+# gog_slug     last part of the GOG URL: gog.com/game/<gog_slug> (optional)
+# threshold    price in BRL: at or below it, a Discord alert goes out
+
+[[game]]
+name = "The Witcher 3: Wild Hunt"
+steam_appid = 292030
+gog_slug = "the_witcher_3_wild_hunt_game_of_the_year_edition"
+threshold = 30.00
+
+[[game]]
+name = "Cyberpunk 2077"
+steam_appid = 1091500
+gog_slug = "cyberpunk_2077"
+threshold = 70.00
+
+[[game]]
+name = "Baldur's Gate 3"
+steam_appid = 1086940
+gog_slug = "baldurs_gate_iii"
+threshold = 120.00
+
+[[game]]
+name = "Stardew Valley"
+steam_appid = 413150
+gog_slug = "stardew_valley"
+threshold = 15.00
+
+[[game]]
+name = "Hades"
+steam_appid = 1145360
+threshold = 30.00
+
+[[game]]
+name = "Disco Elysium - The Final Cut"
+steam_appid = 632470
+gog_slug = "disco_elysium"
+threshold = 25.00
+
+[[game]]
+name = "Hollow Knight"
+steam_appid = 367520
+gog_slug = "hollow_knight"
+threshold = 20.00
+
+[[game]]
+name = "Terraria"
+steam_appid = 105600
+gog_slug = "terraria"
+threshold = 10.00

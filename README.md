@@ -1,112 +1,112 @@
-# Monitor de preços de jogos
+**English** · [Português](README.pt-BR.md)
 
-Coleta todo dia os preços de uma lista de jogos de PC na **Steam** e na **GOG**, guarda o histórico num banco **PostgreSQL**, mostra tudo num **dashboard em Streamlit** e avisa no **Discord** quando um jogo fica abaixo do preço que você definiu. Tudo roda na nuvem, sem depender de um computador ligado.
+# Game price monitor
 
-**Painel ao vivo:** https://monitor-precos-jogos.streamlit.app
+Collects the prices of a list of PC games on **Steam** and **GOG** every day, keeps the history in a **PostgreSQL** database, shows everything on a **Streamlit dashboard** (English and Portuguese) and sends a **Discord** alert when a game drops below the price you set. It all runs in the cloud, with no computer left on.
 
-![Dashboard com dados de exemplo](docs/dashboard.jpg)
+**Live dashboard:** https://monitor-precos-jogos.streamlit.app
 
-> O print acima usa **dados de exemplo**: os preços de partida vêm de uma coleta real, mas o histórico de 90 dias e as promoções são simulados, só para demonstrar o painel. O próprio dashboard avisa quando está mostrando dados simulados.
+![Dashboard with sample data](docs/dashboard.jpg)
 
-## Como funciona
+> The screenshot uses **sample data**: starting prices come from a real collection, but the 90-day history and the sales are simulated to demonstrate the dashboard. The dashboard itself warns when it shows simulated data.
+
+## How it works
 
 ```
-GitHub Actions (todo dia, 10h)            Neon (PostgreSQL)            Streamlit Community Cloud
-  uv run coletar  ──── grava preços ───▶   precos, alertas   ◀── lê ───  painel público
-        │                                                              (usuário só leitura)
-        └──── preço ≤ limite ───▶ webhook do Discord
+GitHub Actions (daily, 10:00 BRT)       Neon (PostgreSQL)             Streamlit Community Cloud
+  uv run collect  ─── saves prices ──▶   prices, alerts   ◀── reads ──  public dashboard
+        │                                                              (read-only role)
+        └──── price ≤ threshold ───▶ Discord webhook
 ```
 
-- **Coleta** os preços em reais pelos endpoints JSON públicos das lojas, sem raspar HTML. Os robots.txt das duas lojas não bloqueiam esses endereços. São poucas chamadas por dia: uma para todos os jogos da Steam e uma por jogo na GOG.
-- **Guarda** um preço por jogo, loja e dia. Rodar a coleta de novo no mesmo dia atualiza o registro em vez de duplicar.
-- **Mostra** no dashboard:
-  - indicadores: jogos monitorados, quedas na última coleta, quantos estão abaixo do limite e o maior desconto do momento;
-  - quedas de preço em relação à coleta anterior, marcando quando é o menor preço já visto;
-  - comparação entre as lojas: onde está mais barato, a diferença, o mínimo histórico e o seu limite;
-  - gráfico do histórico de cada jogo, com o limite desenhado.
-- **Avisa no Discord** quando o preço fica abaixo ou igual ao limite. O aviso não se repete todo dia. Ele volta a sair quando o preço cai mais ou quando sai e volta para baixo do limite.
+- **Collects** prices in BRL from the stores' public JSON endpoints, with no HTML scraping. Neither store's robots.txt blocks these addresses. It's a handful of requests per day: one for all Steam games and one per game on GOG.
+- **Stores** one price per game, store and day. Running the collection again on the same day updates the record instead of duplicating it.
+- **Shows** on the dashboard:
+  - indicators: games tracked, drops in the last run, how many are below the threshold and the biggest current discount;
+  - price drops since the previous run, flagging the lowest price ever seen;
+  - store comparison: where it's cheapest, the difference, the historical low and your threshold;
+  - a price history chart for each game, with the threshold drawn on it.
+- **Alerts on Discord** when the price is at or below the threshold. The alert doesn't repeat every day: it fires again only when the price drops further or goes back above the threshold and crosses it again. Alerts are in English by default or Portuguese with `ALERT_LANGUAGE=pt`.
 
-  <img src="docs/alerta-discord-steam.png" alt="Alerta no Discord: Cyberpunk 2077 na Steam" width="400"> <img src="docs/alerta-discord-gog.png" alt="Alerta no Discord: The Witcher 3 na GOG" width="400">
-- **Continua funcionando** se uma loja sair do ar: ela aparece como aviso e a outra é coletada normalmente. Se nenhuma loja responder, a execução falha e o GitHub avisa por e-mail.
+  <img src="docs/alerta-discord-steam.png" alt="Discord alert: Cyberpunk 2077 on Steam" width="400"> <img src="docs/alerta-discord-gog.png" alt="Discord alert: The Witcher 3 on GOG" width="400">
+- **Keeps working** if a store is down: it shows up as a warning and the other store is still collected. If no store answers, the run fails and GitHub sends an email.
 
-### Segurança
+### Security
 
-- A URL do banco e o webhook ficam nos **Secrets** do GitHub e do Streamlit. Nunca aparecem no código nem nos logs: a saída da coleta mostra só o servidor, sem usuário e senha.
-- O painel público usa um **usuário só de leitura** no banco ([docs/painel-somente-leitura.sql](docs/painel-somente-leitura.sql)).
-- As GitHub Actions usadas estão fixadas por hash de commit, não por tag.
+- The database URL and the webhook live in GitHub and Streamlit **Secrets**. They never appear in code or logs: the collection output shows only the server, without user and password.
+- The public dashboard uses a **read-only database role** ([docs/dashboard-readonly-role.sql](docs/dashboard-readonly-role.sql)).
+- The GitHub Actions used are pinned by commit hash, not by tag.
 
-## Tecnologias
+## Stack
 
-Python 3.11+, httpx, PostgreSQL (Neon) e SQLite, SQLAlchemy, pandas, Streamlit, Altair, pytest, uv, GitHub Actions.
+Python 3.11+, httpx, PostgreSQL (Neon) and SQLite, SQLAlchemy, pandas, Streamlit, Altair, pytest, uv, GitHub Actions.
 
-## Publicando na nuvem
+## Deploying to the cloud
 
-1. **Neon:** crie um projeto em [neon.com](https://neon.com) e copie a *connection string*.
-2. **GitHub:** em **Settings → Secrets and variables → Actions**, crie os secrets `DATABASE_URL` (a connection string) e `DISCORD_WEBHOOK_URL`.
-3. Em **Actions → Coleta diária → Run workflow**, rode a primeira coleta. Ela cria as tabelas. Depois disso, a coleta roda sozinha todo dia às 10h (horário de Brasília).
-4. No **SQL Editor** do Neon, rode [docs/painel-somente-leitura.sql](docs/painel-somente-leitura.sql) com uma senha forte.
-5. **Streamlit Community Cloud:** em [share.streamlit.io](https://share.streamlit.io), crie um app apontando para este repositório, com o arquivo `src/monitor_precos/dashboard.py`. Em **Advanced settings → Secrets**, coloque a connection string do usuário `painel`:
+1. **Neon:** create a project at [neon.com](https://neon.com) and copy the *connection string*.
+2. **GitHub:** under **Settings → Secrets and variables → Actions**, create the secrets `DATABASE_URL` (the connection string) and `DISCORD_WEBHOOK_URL`. Optionally, create the variable `ALERT_LANGUAGE` (`en` or `pt`); the workflow defaults to `pt`.
+3. Under **Actions → Daily collection → Run workflow**, run the first collection. It creates the tables. After that it runs by itself every day at 10:00 (Brasília time).
+4. In the Neon **SQL Editor**, run [docs/dashboard-readonly-role.sql](docs/dashboard-readonly-role.sql) with a strong password.
+5. **Streamlit Community Cloud:** at [share.streamlit.io](https://share.streamlit.io), create an app pointing to this repository with the file `src/price_monitor/dashboard.py`. Under **Advanced settings → Secrets**, add the connection string of the read-only role:
 
    ```toml
-   DATABASE_URL = "postgresql://painel:SENHA@ep-....neon.tech/neondb?sslmode=require"
+   DATABASE_URL = "postgresql://dashboard_reader:PASSWORD@ep-....neon.tech/neondb?sslmode=require"
    ```
 
-O workflow [Testes](.github/workflows/testes.yml) roda a suíte a cada push, inclusive contra um PostgreSQL de verdade.
+The dashboard opens in English; `?lang=pt` opens it in Portuguese and `?source=sample` opens the sample data.
 
-## Rodando localmente (Windows)
+The [Tests](.github/workflows/tests.yml) workflow runs the suite on every push, including against a real PostgreSQL.
 
-1. Instale o [uv](https://docs.astral.sh/uv/) e rode `instalar.bat`.
-2. No Discord, abra as configurações do canal → **Integrações** → **Webhooks** → **Novo webhook** → **Copiar URL**. Cole a URL em `DISCORD_WEBHOOK_URL`, no arquivo `.env`.
-3. Rode `coletar.bat --testar-alerta` para conferir se a mensagem chega no canal.
-4. Rode `coletar.bat` para coletar e `dashboard.bat` para abrir o painel.
+## Running locally (Windows)
 
-Sem `DATABASE_URL` no `.env`, os dados ficam em SQLite, em `dados/precos.db`. Para coletar todo dia sem a nuvem, `agendar.bat` cria uma tarefa diária às 10h no Agendador de Tarefas do Windows.
+1. Install [uv](https://docs.astral.sh/uv/) and run `install.bat`.
+2. In Discord, open the channel settings → **Integrations** → **Webhooks** → **New Webhook** → **Copy Webhook URL**. Paste the URL into `DISCORD_WEBHOOK_URL` in the `.env` file.
+3. Run `collect.bat --test-alert` to check that the message reaches the channel.
+4. Run `collect.bat` to collect and `dashboard.bat` to open the dashboard.
 
-`gerar-exemplo.bat` recria `exemplo/exemplo.db`, o banco de dados simulados que vai junto com o repositório.
+Without `DATABASE_URL` in `.env`, data goes to SQLite at `data/prices.db`. To collect every day without the cloud, `schedule.bat` creates a daily 10:00 task in Windows Task Scheduler.
 
-Em outros sistemas, os comandos são `uv run coletar`, `uv run gerar-exemplo` e `uv run streamlit run src/monitor_precos/dashboard.py`.
+`generate-sample.bat` rebuilds `sample/sample.db`, the simulated database shipped with the repository.
 
-### Adicionando um jogo
+On other systems the commands are `uv run collect`, `uv run generate-sample` and `uv run streamlit run src/price_monitor/dashboard.py`.
+
+### Adding a game
 
 ```toml
-[[jogo]]
-nome = "Hollow Knight"
+[[game]]
+name = "Hollow Knight"
 steam_appid = 367520            # store.steampowered.com/app/367520/
-gog_slug = "hollow_knight"      # gog.com/pt/game/hollow_knight (opcional)
-limite = 20.00                  # alerta quando o preço for menor ou igual a R$ 20,00
+gog_slug = "hollow_knight"      # gog.com/game/hollow_knight (optional)
+threshold = 20.00               # alert when the price is at or below R$ 20.00
 ```
 
-## Estrutura
+## Layout
 
 ```
-src/monitor_precos/
-  lojas.py      coleta na Steam e na GOG
-  banco.py      PostgreSQL ou SQLite (preços, alertas já enviados)
-  alerta.py     regra do alerta e envio ao Discord
-  coleta.py     comando "coletar"
-  analise.py    tabelas do dashboard (pandas)
+src/price_monitor/
+  stores.py     Steam and GOG collection
+  db.py         PostgreSQL or SQLite (prices, alerts already sent)
+  alerts.py     alert rule and Discord delivery
+  collect.py    "collect" command
+  analysis.py   dashboard tables (pandas)
   dashboard.py  Streamlit
-  exemplo.py    gera o banco de dados simulados
-tests/          pytest; as lojas e o Discord são simulados, sem acesso à internet
+  i18n.py       English and Portuguese texts
+  sample.py     builds the simulated database
+src/monitor_precos/dashboard.py   entrypoint kept for the existing Streamlit Cloud app
+tests/          pytest; stores and Discord are mocked, no internet access
 .github/workflows/
-  coleta.yml    coleta diária
-  testes.yml    testes a cada push, com PostgreSQL
+  collect.yml   daily collection
+  tests.yml     tests on every push, with PostgreSQL
 ```
 
-`requirements.txt` é gerado a partir do `uv.lock` (`uv export --no-dev --no-hashes`) para o Streamlit Cloud.
+The first version of the project used Portuguese table and column names. `db.connect` renames them in place on the first run (`migrate_legacy_schema`), keeping the history and the read-only role's grants.
 
-## Testes
+`requirements.txt` is generated from `uv.lock` (`uv export --no-dev --no-hashes`) for Streamlit Cloud.
+
+## Tests
 
 ```
 uv run pytest
 ```
 
-Os testes cobrem a leitura das respostas das duas lojas, o caso em que uma loja fica fora do ar, a gravação sem duplicar, a regra do alerta (dispara, não repete, volta a disparar), a mensagem enviada ao Discord, as tabelas do dashboard e a ocultação da senha nos logs. Com `TEST_DATABASE_URL` definido, o fluxo também roda num PostgreSQL de verdade, num schema temporário que é apagado no fim.
-
----
-
-## English summary
-
-**Game price monitor.** A scheduled GitHub Actions job collects PC game prices (in BRL) from Steam and GOG every day through their public JSON endpoints, stores one price per game, store and day in PostgreSQL (Neon), and sends a Discord webhook alert when a game drops below a user-defined threshold. Alerts don't repeat: they fire again only if the price drops further or crosses the threshold again. A public Streamlit dashboard, connected through a read-only database role, shows price drops since the last run, a cross-store comparison with historical lows, and a per-game price history chart. Secrets live in GitHub and Streamlit, never in code or logs. The pytest suite mocks the stores and Discord and also runs against a real PostgreSQL service in CI. SQLite is supported for local use.
-
-**Stack:** Python, httpx, PostgreSQL, SQLAlchemy, pandas, Streamlit, Altair, pytest, uv, GitHub Actions.
+The tests cover parsing both stores' responses, a store being down, saving without duplicates, the alert rule (fires, doesn't repeat, fires again), the Discord message in both languages, the dashboard tables, the legacy schema migration and hiding the password in logs. With `TEST_DATABASE_URL` set, the flow and the migration also run against a real PostgreSQL, in a temporary schema dropped at the end.

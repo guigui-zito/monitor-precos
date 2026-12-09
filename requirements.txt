@@ -3,7 +3,7 @@
 -e .
 altair==6.4.0
     # via
-    #   monitor-precos
+    #   price-monitor
     #   streamlit
 anyio==4.16.0
     # via
@@ -32,7 +32,7 @@ h11==0.16.0
 httpcore==1.0.9
     # via httpx
 httpx==0.29.0
-    # via monitor-precos
+    # via price-monitor
 idna==3.21
     # via
     #   anyio
@@ -68,14 +68,14 @@ packaging==26.4
     #   streamlit
 pandas==3.1.2
     # via
-    #   monitor-precos
+    #   price-monitor
     #   streamlit
 pillow==13.0.0
     # via streamlit
 protobuf==7.36.2
     # via streamlit
 psycopg==3.3.10
-    # via monitor-precos
+    # via price-monitor
 psycopg-binary==3.3.10 ; implementation_name != 'pypy'
     # via psycopg
 pyarrow==26.0.1
@@ -97,11 +97,11 @@ rpds-py==2026.9.1
     #   jsonschema
     #   referencing
 sqlalchemy==2.1.10
-    # via monitor-precos
+    # via price-monitor
 starlette==1.10.0
     # via streamlit
 streamlit==1.68.0
-    # via monitor-precos
+    # via price-monitor
 typing-extensions==4.16.0
     # via
     #   altair
