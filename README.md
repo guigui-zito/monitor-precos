@@ -2,7 +2,7 @@
 
 Coleta todo dia os preços de uma lista de jogos de PC na **Steam** e na **GOG**, guarda o histórico num banco **PostgreSQL**, mostra tudo num **dashboard em Streamlit** e avisa no **Discord** quando um jogo fica abaixo do preço que você definiu. Tudo roda na nuvem, sem depender de um computador ligado.
 
-**Painel ao vivo:** `[link do Streamlit Cloud]`
+**Painel ao vivo:** https://monitor-precos-jogos.streamlit.app
 
 ![Dashboard com dados de exemplo](docs/dashboard.jpg)
 

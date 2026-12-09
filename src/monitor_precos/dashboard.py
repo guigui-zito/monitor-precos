@@ -61,6 +61,8 @@ with st.sidebar:
     nomes = list(opcoes)
     inicial = 1 if st.query_params.get("fonte") == "exemplo" and len(nomes) > 1 else 0
     fonte = st.radio("Banco de dados", nomes, index=inicial, label_visibility="collapsed")
+    if "Coleta real" not in opcoes:
+        st.caption("Coleta real indisponível: DATABASE_URL não está definido nos Secrets do app.")
 
 df, exemplo = ler(str(opcoes[fonte]))
 jogos = carregar_jogos()
