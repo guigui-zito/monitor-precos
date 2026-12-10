@@ -1,0 +1,32 @@
+name: Keep dashboard awake
+
+on:
+  schedule:
+    - cron: "17 */8 * * *" # every 8 hours; Streamlit Community Cloud sleeps apps after 12 hours without traffic
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  visit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Install Chromium
+        run: uvx --from playwright==1.65.3 playwright install --with-deps chromium
+
+      - name: Open the dashboard
+        run: uv run --no-project --with playwright==1.65.3 scripts/keep_awake.py
+
+      - name: Upload screenshot on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: keep-awake-failure
+          path: keep-awake-failure.png
+          if-no-files-found: ignore
