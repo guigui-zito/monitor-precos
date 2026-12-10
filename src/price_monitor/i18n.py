@@ -52,6 +52,12 @@ TEXTS: dict[str, dict[str, str]] = {
         "alert_many": "{n} games below threshold",
         "alert_bot": "Price monitor",
         "alert_test": "Price monitor test: alerts are working.",
+        # Collection health
+        "issues_title": "Collection issues",
+        "issue_store_failed": "{store} failed: {detail}",
+        "issue_zero_price": "{game} came back at {now} on {store}",
+        "issue_big_drop": "{game} dropped more than 90% on {store}: {before} → {now}",
+        "issue_missing": "{game} is missing from {store}",
     },
     "pt": {
         "title": "Monitor de preços de jogos",
@@ -101,6 +107,11 @@ TEXTS: dict[str, dict[str, str]] = {
         "alert_many": "{n} jogo(s) abaixo do limite",
         "alert_bot": "Monitor de preços",
         "alert_test": "Teste do monitor de preços: o alerta está funcionando.",
+        "issues_title": "Problemas na coleta",
+        "issue_store_failed": "{store} falhou: {detail}",
+        "issue_zero_price": "{game} veio com preço {now} na {store}",
+        "issue_big_drop": "{game} caiu mais de 90% na {store}: {before} → {now}",
+        "issue_missing": "{game} sumiu da {store}",
     },
 }
 

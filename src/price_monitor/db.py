@@ -199,20 +199,44 @@ def record_alert(engine: Engine, game: str, store: str, day: date, price_cents: 
         )
 
 
-def mark_as_sample(engine: Engine) -> None:
+def get_meta(engine: Engine, name: str) -> str | None:
+    with engine.connect() as c:
+        return c.execute(sa.text("SELECT value FROM meta WHERE name = :name"), {"name": name}).scalar()
+
+
+def set_meta(engine: Engine, name: str, value: str) -> None:
     with engine.begin() as c:
         c.execute(
             sa.text(
-                "INSERT INTO meta (name, value) VALUES ('sample_data', 'yes') "
+                "INSERT INTO meta (name, value) VALUES (:name, :value) "
                 "ON CONFLICT (name) DO UPDATE SET value = excluded.value"
-            )
+            ),
+            {"name": name, "value": value},
         )
 
 
+def mark_as_sample(engine: Engine) -> None:
+    set_meta(engine, "sample_data", "yes")
+
+
 def is_sample(engine: Engine) -> bool:
+    return get_meta(engine, "sample_data") == "yes"
+
+
+def prices_before(engine: Engine, day: date) -> dict[tuple[str, str], int]:
+    """Latest stored price of each game and store strictly before `day`."""
     with engine.connect() as c:
-        value = c.execute(sa.text("SELECT value FROM meta WHERE name = 'sample_data'")).scalar()
-    return value == "yes"
+        rows = c.execute(
+            sa.text(
+                """
+                SELECT game, store, price_cents FROM prices p
+                WHERE day = (SELECT MAX(day) FROM prices q
+                             WHERE q.game = p.game AND q.store = p.store AND q.day < :day)
+                """
+            ),
+            {"day": day.isoformat()},
+        ).mappings()
+        return {(r["game"], r["store"]): r["price_cents"] for r in rows}
 
 
 def latest_base_prices(engine: Engine) -> dict[tuple[str, str], tuple[int, str]]:

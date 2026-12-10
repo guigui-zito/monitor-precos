@@ -7,9 +7,9 @@ import httpx
 import pytest
 import sqlalchemy as sa
 
-from price_monitor import analysis, db
+from price_monitor import analysis, db, health
 from price_monitor.alerts import Alert, build_message, send_discord, should_alert
-from price_monitor.collect import fetch_all
+from price_monitor.collect import fetch_all, report_issues
 from price_monitor.config import Game, alert_language, describe_target, load_games
 from price_monitor.i18n import TEXTS, brl, brl_cents
 from price_monitor.stores import Price, fetch_gog, fetch_steam, new_client, steam_cover
@@ -84,9 +84,10 @@ def test_gog_picks_product_by_slug():
 def test_store_down_does_not_stop_the_others():
     routes = {"steampowered": (503, {}), "catalog.gog": (200, GOG_RESP)}
     with new_client(transport(routes)) as c:
-        prices, warnings = fetch_all(c, [WITCHER])
+        prices, warnings, failed = fetch_all(c, [WITCHER])
     assert [p.store for p in prices] == ["GOG"]
     assert any("Steam: failed" in w for w in warnings)
+    assert list(failed) == ["Steam"]
 
 
 def test_steam_cover_uses_api_with_fallback():
@@ -323,3 +324,93 @@ def test_legacy_schema_migration_on_postgres_keeps_read_only_grants(postgres):
         with postgres.begin() as c:
             c.execute(sa.text(f"DROP OWNED BY {role}"))
             c.execute(sa.text(f"DROP ROLE {role}"))
+
+
+# collection health
+
+HADES = Game("Hades", 1145360, None, 3000)
+
+
+def test_issues_cover_failed_store_zero_price_big_drop_and_missing_game():
+    prices = [
+        Price(WITCHER.name, "GOG", 0, 15999, 100, "u"),
+        Price(HADES.name, "Steam", 499, 7399, 93, "u"),
+    ]
+    previous = {(WITCHER.name, "GOG"): 15999, (HADES.name, "Steam"): 7399}
+    issues = health.find_issues([WITCHER, HADES], prices, {}, previous)
+    assert {i.key for i in issues} == {
+        "zero_price:GOG:The Witcher 3: Wild Hunt",
+        "big_drop:Steam:Hades",
+        "missing:Steam:The Witcher 3: Wild Hunt",
+    }
+
+
+def test_normal_sale_and_failed_store_games_are_not_issues():
+    prices = [Price(HADES.name, "Steam", 3699, 7399, 50, "u")]  # 50% off is a normal sale
+    issues = health.find_issues([WITCHER, HADES], prices, {"GOG": "HTTP 503"}, {(HADES.name, "Steam"): 7399})
+    # GOG's games aren't listed one by one: the store failure already covers them.
+    assert [i.key for i in issues] == ["store_failed:GOG", "missing:Steam:The Witcher 3: Wild Hunt"]
+
+
+def test_first_collection_has_no_drop_to_compare():
+    issues = health.find_issues([HADES], [Price(HADES.name, "Steam", 99, 7399, 98, "u")], {}, {})
+    assert issues == []
+
+
+def test_prices_before_ignores_the_same_day():
+    engine = db.connect(":memory:")
+    db.save_prices(engine, [price(5000)], date(2026, 12, 1))
+    db.save_prices(engine, [price(4000)], date(2026, 12, 2))
+    assert db.prices_before(engine, date(2026, 12, 2)) == {(WITCHER.name, "Steam"): 5000}
+    assert db.prices_before(engine, date(2026, 12, 3)) == {(WITCHER.name, "Steam"): 4000}
+
+
+def discord_recorder(status: int = 204):
+    received = []
+
+    def handler(req):
+        received.append(json.loads(req.content))
+        return httpx.Response(status)
+
+    return received, httpx.MockTransport(handler)
+
+
+def test_issue_is_reported_once_and_again_after_it_clears(monkeypatch):
+    engine = db.connect(":memory:")
+    received, mock = discord_recorder()
+    monkeypatch.setattr("price_monitor.collect.send_discord", lambda url, payload: send_discord(url, payload, transport=mock))
+    failed = [health.Issue("store_failed", "GOG", detail="HTTP 503")]
+
+    report_issues(engine, failed, "https://discord.test/webhook", "en", enabled=True)
+    report_issues(engine, failed, "https://discord.test/webhook", "en", enabled=True)  # next day, still failing
+    assert len(received) == 1
+    assert received[0]["embeds"][0]["description"] == "• GOG failed: HTTP 503"
+
+    report_issues(engine, [], "https://discord.test/webhook", "en", enabled=True)  # recovered
+    report_issues(engine, failed, "https://discord.test/webhook", "en", enabled=True)  # failed again
+    assert len(received) == 2
+
+
+def test_unsent_or_disabled_issues_are_tried_again(monkeypatch):
+    engine = db.connect(":memory:")
+    issue = [health.Issue("missing", "Steam", "Hades")]
+    report_issues(engine, issue, "", "en", enabled=True)  # no webhook
+    report_issues(engine, issue, "https://discord.test/webhook", "en", enabled=False)  # --no-alert
+    assert health.new_issues(engine, issue) == issue
+
+    received, mock = discord_recorder(status=500)
+    monkeypatch.setattr("price_monitor.collect.send_discord", lambda url, payload: send_discord(url, payload, transport=mock))
+    report_issues(engine, issue, "https://discord.test/webhook", "en", enabled=True)  # Discord refused
+    assert health.new_issues(engine, issue) == issue
+
+
+@pytest.mark.parametrize(
+    ("lang", "line"),
+    [
+        ("en", "• Hades dropped more than 90% on Steam: R$ 73.99 → R$ 4.99"),
+        ("pt", "• Hades caiu mais de 90% na Steam: R$ 73,99 → R$ 4,99"),
+    ],
+)
+def test_health_message_follows_language(lang, line):
+    issue = health.Issue("big_drop", "Steam", "Hades", 7399, 499)
+    assert health.build_health_message([issue], lang)["embeds"][0]["description"] == line

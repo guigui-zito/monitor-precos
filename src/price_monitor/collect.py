@@ -13,23 +13,48 @@ import httpx
 from . import db
 from .alerts import Alert, build_message, send_discord, should_alert
 from .config import alert_language, database_target, describe_target, load_env, load_games
+from .health import Issue, build_health_message, describe, find_issues, new_issues, remember_open_issues
 from .i18n import brl_cents, t
 from .stores import STORES, Price, StoreError, new_client, steam_cover
 
 
-def fetch_all(client: httpx.Client, games) -> tuple[list[Price], list[str]]:
-    """A store that is down becomes a warning and doesn't stop the others."""
+def fetch_all(client: httpx.Client, games) -> tuple[list[Price], list[str], dict[str, str]]:
+    """A store that is down is reported in the failed dict and doesn't stop the others."""
     prices: list[Price] = []
     warnings: list[str] = []
+    failed: dict[str, str] = {}
     for name, fetch in STORES.items():
         try:
             p, w = fetch(client, games)
         except (StoreError, httpx.HTTPError, ValueError) as e:
+            failed[name] = str(e)
             warnings.append(f"{name}: failed ({e})")
             continue
         prices.extend(p)
         warnings.extend(w)
-    return prices, warnings
+    return prices, warnings, failed
+
+
+def report_issues(engine, issues: list[Issue], webhook: str, lang: str, enabled: bool) -> None:
+    for i in issues:
+        print(f"  issue: {describe(i, 'en')}")
+    if not enabled:
+        return
+    fresh = new_issues(engine, issues)
+    unsent: list[Issue] = []
+    if fresh:
+        if not webhook:
+            print(f"{len(fresh)} new collection issue(s), but DISCORD_WEBHOOK_URL is not set.")
+            unsent = fresh
+        else:
+            try:
+                send_discord(webhook, build_health_message(fresh, lang))
+                print(f"Collection issues sent to Discord: {len(fresh)}")
+            except (httpx.HTTPError, RuntimeError) as e:
+                print(f"Failed to send the collection issues: {e}")
+                unsent = fresh
+    # Unsent issues stay out of the list so the next run tries again.
+    remember_open_issues(engine, [i for i in issues if i not in unsent])
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -55,7 +80,7 @@ def main(argv: list[str] | None = None) -> int:
     games = load_games()
     today = date.today()
     with new_client() as client:
-        prices, warnings = fetch_all(client, games)
+        prices, warnings, failed = fetch_all(client, games)
 
     target = describe_target(database_target())
     engine = db.connect(database_target())
@@ -63,7 +88,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{target} holds sample data; use another database for real data.")
         return 2
 
-    # Alerts are decided before saving today, so they compare against the previous history.
+    # Alerts and issues are decided before saving today, so they compare against the previous history.
+    issues = find_issues(games, prices, failed, db.prices_before(engine, today))
     by_name = {g.name: g for g in games}
     alerts = [Alert(by_name[p.game], p) for p in prices if should_alert(engine, by_name[p.game], p, today)]
     db.save_prices(engine, prices, today)
@@ -82,6 +108,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {p.game:<34} {p.store:<6} {brl_cents(p.price_cents, 'en'):>12}{discount}")
     for w in warnings:
         print(f"  warning: {w}")
+    report_issues(engine, issues, webhook, lang, enabled=not args.no_alert)
 
     if alerts and not args.no_alert:
         if not webhook:
