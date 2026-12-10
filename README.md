@@ -27,13 +27,13 @@ Collects the prices of a list of PC games on **Steam** and **GOG** every day, ke
 ## How it works
 
 ```
-GitHub Actions (daily, 10:00 BRT)       Neon (PostgreSQL)             Streamlit Community Cloud
+GitHub Actions (daily, 10:07 BRT)       Neon (PostgreSQL)             Streamlit Community Cloud
   uv run collect  ─── saves prices ──▶   prices, alerts   ◀── reads ──  public dashboard
         │                                                              (read-only role)
         ├──── price ≤ threshold ───▶ Discord webhook
         └──── collection issue  ───▶ Discord webhook
 
-GitHub Actions (every 8 hours) ── headless browser visit ──▶ dashboard stays awake
+GitHub Actions (every 6 hours) ── headless browser visit ──▶ dashboard stays awake
 ```
 
 - **Collects** prices in BRL from the stores' public JSON endpoints, with no HTML scraping. Neither store's robots.txt blocks these addresses. It's a handful of requests per day: one for all Steam games and one per game on GOG.
@@ -48,7 +48,7 @@ GitHub Actions (every 8 hours) ── headless browser visit ──▶ dashboard
   <img src="docs/alerta-discord-steam.png" alt="Discord alert: Cyberpunk 2077 on Steam" width="400"> <img src="docs/alerta-discord-gog.png" alt="Discord alert: The Witcher 3 on GOG" width="400">
 - **Keeps working** if a store is down: the other store is still collected. If no store answers, the run fails and GitHub sends an email.
 - **Reports collection issues** on Discord: a store that failed, a price of zero, a drop of more than 90% from the last stored price, or a game that didn't come back from a store. Each issue is sent once, and again only if it clears and comes back.
-- **Keeps the dashboard awake.** Streamlit Community Cloud puts apps to sleep after 12 hours without traffic, and a plain HTTP request doesn't count. A workflow opens the dashboard in a headless browser every 8 hours and clicks the wake-up button when needed.
+- **Keeps the dashboard awake.** Streamlit Community Cloud puts apps to sleep after 12 hours without traffic, and a plain HTTP request doesn't count. A workflow opens the dashboard in a headless browser every 6 hours and clicks the wake-up button when needed.
 
 ### Security
 
@@ -64,7 +64,7 @@ Python 3.11+, httpx, PostgreSQL (Neon) and SQLite, SQLAlchemy, pandas, Streamlit
 
 1. **Neon:** create a project at [neon.com](https://neon.com) and copy the *connection string*.
 2. **GitHub:** under **Settings → Secrets and variables → Actions**, create the secrets `DATABASE_URL` (the connection string) and `DISCORD_WEBHOOK_URL`. Optionally, create the variable `ALERT_LANGUAGE` (`en` or `pt`); the workflow defaults to `pt`.
-3. Under **Actions → Daily collection → Run workflow**, run the first collection. It creates the tables. After that it runs by itself every day at 10:00 (Brasília time).
+3. Under **Actions → Daily collection → Run workflow**, run the first collection. It creates the tables. After that it runs by itself every day at 10:07 (Brasília time); GitHub may start scheduled runs late.
 4. In the Neon **SQL Editor**, run [docs/dashboard-readonly-role.sql](docs/dashboard-readonly-role.sql) with a strong password.
 5. **Streamlit Community Cloud:** at [share.streamlit.io](https://share.streamlit.io), create an app pointing to this repository with the file `src/price_monitor/dashboard.py`. Under **Advanced settings → Secrets**, add the connection string of the read-only role:
 
@@ -118,7 +118,7 @@ tests/          pytest; stores and Discord are mocked, no internet access
 .github/workflows/
   collect.yml   daily collection
   tests.yml     tests on every push, with PostgreSQL
-  keep-awake.yml  dashboard visit every 8 hours
+  keep-awake.yml  dashboard visit every 6 hours
 ```
 
 The first version of the project used Portuguese table and column names. `db.connect` renames them in place on the first run (`migrate_legacy_schema`), keeping the history and the read-only role's grants.

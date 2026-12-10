@@ -2,7 +2,9 @@ name: Keep dashboard awake
 
 on:
   schedule:
-    - cron: "17 */8 * * *" # every 8 hours; Streamlit Community Cloud sleeps apps after 12 hours without traffic
+    # Every 6 hours, so one missed or late run still leaves the app inside Streamlit Community
+    # Cloud's 12 hours without traffic before it sleeps.
+    - cron: "23 */6 * * *"
   workflow_dispatch:
 
 permissions:

@@ -27,13 +27,13 @@ Coleta todo dia os preços de uma lista de jogos de PC na **Steam** e na **GOG**
 ## Como funciona
 
 ```
-GitHub Actions (todo dia, 10h)            Neon (PostgreSQL)            Streamlit Community Cloud
+GitHub Actions (todo dia, 10h07)          Neon (PostgreSQL)            Streamlit Community Cloud
   uv run collect  ──── grava preços ───▶   prices, alerts    ◀── lê ───  painel público
         │                                                              (usuário só leitura)
         ├──── preço ≤ limite ───▶ webhook do Discord
         └── problema na coleta ─▶ webhook do Discord
 
-GitHub Actions (a cada 8 horas) ── visita com navegador ──▶ painel não hiberna
+GitHub Actions (a cada 6 horas) ── visita com navegador ──▶ painel não hiberna
 ```
 
 - **Coleta** os preços em reais pelos endpoints JSON públicos das lojas, sem raspar HTML. Os robots.txt das duas lojas não bloqueiam esses endereços. São poucas chamadas por dia: uma para todos os jogos da Steam e uma por jogo na GOG.
@@ -48,7 +48,7 @@ GitHub Actions (a cada 8 horas) ── visita com navegador ──▶ painel nã
   <img src="docs/alerta-discord-steam.png" alt="Alerta no Discord: Cyberpunk 2077 na Steam" width="400"> <img src="docs/alerta-discord-gog.png" alt="Alerta no Discord: The Witcher 3 na GOG" width="400">
 - **Continua funcionando** se uma loja sair do ar: a outra é coletada normalmente. Se nenhuma loja responder, a execução falha e o GitHub avisa por e-mail.
 - **Avisa sobre problemas na coleta** no Discord: uma loja que falhou, um preço zerado, uma queda de mais de 90% em relação ao último preço guardado ou um jogo que não voltou de uma loja. Cada problema é avisado uma vez, e de novo só se ele sumir e voltar.
-- **Mantém o painel acordado.** O Streamlit Community Cloud põe os apps para dormir depois de 12 horas sem acesso, e uma requisição HTTP simples não conta. Um workflow abre o painel num navegador sem tela a cada 8 horas e clica no botão de acordar quando precisa.
+- **Mantém o painel acordado.** O Streamlit Community Cloud põe os apps para dormir depois de 12 horas sem acesso, e uma requisição HTTP simples não conta. Um workflow abre o painel num navegador sem tela a cada 6 horas e clica no botão de acordar quando precisa.
 
 ### Segurança
 
@@ -64,7 +64,7 @@ Python 3.11+, httpx, PostgreSQL (Neon) e SQLite, SQLAlchemy, pandas, Streamlit, 
 
 1. **Neon:** crie um projeto em [neon.com](https://neon.com) e copie a *connection string*.
 2. **GitHub:** em **Settings → Secrets and variables → Actions**, crie os secrets `DATABASE_URL` (a connection string) e `DISCORD_WEBHOOK_URL`. Se quiser, crie também a variável `ALERT_LANGUAGE` (`en` ou `pt`); sem ela, o workflow usa `pt`.
-3. Em **Actions → Daily collection → Run workflow**, rode a primeira coleta. Ela cria as tabelas. Depois disso, a coleta roda sozinha todo dia às 10h (horário de Brasília).
+3. Em **Actions → Daily collection → Run workflow**, rode a primeira coleta. Ela cria as tabelas. Depois disso, a coleta roda sozinha todo dia às 10h07 (horário de Brasília); o GitHub pode iniciar execuções agendadas com atraso.
 4. No **SQL Editor** do Neon, rode [docs/dashboard-readonly-role.sql](docs/dashboard-readonly-role.sql) com uma senha forte.
 5. **Streamlit Community Cloud:** em [share.streamlit.io](https://share.streamlit.io), crie um app apontando para este repositório, com o arquivo `src/price_monitor/dashboard.py`. Em **Advanced settings → Secrets**, coloque a connection string do usuário só de leitura:
 
@@ -118,7 +118,7 @@ tests/          pytest; as lojas e o Discord são simulados, sem acesso à inter
 .github/workflows/
   collect.yml   coleta diária
   tests.yml     testes a cada push, com PostgreSQL
-  keep-awake.yml  visita ao painel a cada 8 horas
+  keep-awake.yml  visita ao painel a cada 6 horas
 ```
 
 A primeira versão do projeto usava nomes de tabelas e colunas em português. O `db.connect` renomeia tudo na primeira execução (`migrate_legacy_schema`), mantendo o histórico e as permissões do usuário só de leitura.
