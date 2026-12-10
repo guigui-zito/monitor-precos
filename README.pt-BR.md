@@ -2,13 +2,27 @@
 
 # Monitor de preços de jogos
 
+[![Tests](https://github.com/guigui-zito/monitor-precos/actions/workflows/tests.yml/badge.svg)](https://github.com/guigui-zito/monitor-precos/actions/workflows/tests.yml) [![Daily collection](https://github.com/guigui-zito/monitor-precos/actions/workflows/collect.yml/badge.svg)](https://github.com/guigui-zito/monitor-precos/actions/workflows/collect.yml) [![License: MIT](https://img.shields.io/github/license/guigui-zito/monitor-precos)](LICENSE)
+
 Coleta todo dia os preços de uma lista de jogos de PC na **Steam** e na **GOG**, guarda o histórico num banco **PostgreSQL**, mostra tudo num **dashboard em Streamlit** (em inglês e português) e avisa no **Discord** quando um jogo fica abaixo do preço que você definiu. Tudo roda na nuvem, sem depender de um computador ligado.
 
 **Painel ao vivo:** https://monitor-precos-jogos.streamlit.app
 
-![Dashboard com dados de exemplo](docs/dashboard-pt.jpg)
+![Painel com dados de exemplo, trocando de inglês para português](docs/dashboard.gif)
 
-> O print acima usa **dados de exemplo**: os preços de partida vêm de uma coleta real, mas o histórico de 90 dias e as promoções são simulados, só para demonstrar o painel. O próprio dashboard avisa quando está mostrando dados simulados.
+> A gravação usa **dados de exemplo**: os preços de partida vêm de uma coleta real, mas o histórico de 90 dias e as promoções são simulados, só para demonstrar o painel. O próprio dashboard avisa quando está mostrando dados simulados.
+
+## Problema → solução → resultado
+
+**Problema.** Os preços de jogos na Steam e na GOG mudam o tempo todo, as promoções duram poucos dias e o mesmo jogo pode custar valores bem diferentes em cada loja. Conferir as páginas das lojas à mão todo dia não dá conta, e é fácil perder uma promoção.
+
+**Solução.** Uma tarefa agendada coleta os preços das duas lojas todo dia, guarda o histórico no PostgreSQL, compara as lojas num painel público e avisa no Discord só quando um jogo chega ao preço que você definiu, ou quando a própria coleta parece errada.
+
+**Resultado.**
+- Sem intervenção: roda todo dia no GitHub Actions e fica no ar nos planos gratuitos (GitHub, Neon, Streamlit Community Cloud), sem computador ligado.
+- Uma mensagem no Discord quando aparece uma oferta, e não um relatório diário para ler. Na primeira coleta real, ele apontou o Cyberpunk 2077 a R$ 59,97 na Steam, R$ 139,93 a menos que na GOG.
+- Problemas aparecem sozinhos: uma loja que falha ou um preço suspeito chega no Discord uma vez, em vez de sumir do histórico sem ninguém perceber.
+- 29 testes automáticos, incluindo o fluxo do banco e a migração num PostgreSQL de verdade no CI.
 
 ## Como funciona
 
@@ -16,7 +30,10 @@ Coleta todo dia os preços de uma lista de jogos de PC na **Steam** e na **GOG**
 GitHub Actions (todo dia, 10h)            Neon (PostgreSQL)            Streamlit Community Cloud
   uv run collect  ──── grava preços ───▶   prices, alerts    ◀── lê ───  painel público
         │                                                              (usuário só leitura)
-        └──── preço ≤ limite ───▶ webhook do Discord
+        ├──── preço ≤ limite ───▶ webhook do Discord
+        └── problema na coleta ─▶ webhook do Discord
+
+GitHub Actions (a cada 8 horas) ── visita com navegador ──▶ painel não hiberna
 ```
 
 - **Coleta** os preços em reais pelos endpoints JSON públicos das lojas, sem raspar HTML. Os robots.txt das duas lojas não bloqueiam esses endereços. São poucas chamadas por dia: uma para todos os jogos da Steam e uma por jogo na GOG.
@@ -29,7 +46,9 @@ GitHub Actions (todo dia, 10h)            Neon (PostgreSQL)            Streamlit
 - **Avisa no Discord** quando o preço fica abaixo ou igual ao limite. O aviso não se repete todo dia. Ele volta a sair quando o preço cai mais ou quando sai e volta para baixo do limite. Os alertas saem em inglês por padrão, ou em português com `ALERT_LANGUAGE=pt`.
 
   <img src="docs/alerta-discord-steam.png" alt="Alerta no Discord: Cyberpunk 2077 na Steam" width="400"> <img src="docs/alerta-discord-gog.png" alt="Alerta no Discord: The Witcher 3 na GOG" width="400">
-- **Continua funcionando** se uma loja sair do ar: ela aparece como aviso e a outra é coletada normalmente. Se nenhuma loja responder, a execução falha e o GitHub avisa por e-mail.
+- **Continua funcionando** se uma loja sair do ar: a outra é coletada normalmente. Se nenhuma loja responder, a execução falha e o GitHub avisa por e-mail.
+- **Avisa sobre problemas na coleta** no Discord: uma loja que falhou, um preço zerado, uma queda de mais de 90% em relação ao último preço guardado ou um jogo que não voltou de uma loja. Cada problema é avisado uma vez, e de novo só se ele sumir e voltar.
+- **Mantém o painel acordado.** O Streamlit Community Cloud põe os apps para dormir depois de 12 horas sem acesso, e uma requisição HTTP simples não conta. Um workflow abre o painel num navegador sem tela a cada 8 horas e clica no botão de acordar quando precisa.
 
 ### Segurança
 
@@ -92,11 +111,14 @@ src/price_monitor/
   dashboard.py  Streamlit
   i18n.py       textos em inglês e português
   sample.py     gera o banco de dados simulados
+  health.py     verificações de problemas na coleta
+scripts/keep_awake.py   visita com navegador que mantém o painel acordado
 src/monitor_precos/dashboard.py   ponto de entrada mantido para o app que já está no Streamlit Cloud
 tests/          pytest; as lojas e o Discord são simulados, sem acesso à internet
 .github/workflows/
   collect.yml   coleta diária
   tests.yml     testes a cada push, com PostgreSQL
+  keep-awake.yml  visita ao painel a cada 8 horas
 ```
 
 A primeira versão do projeto usava nomes de tabelas e colunas em português. O `db.connect` renomeia tudo na primeira execução (`migrate_legacy_schema`), mantendo o histórico e as permissões do usuário só de leitura.
@@ -109,5 +131,5 @@ A primeira versão do projeto usava nomes de tabelas e colunas em português. O 
 uv run pytest
 ```
 
-Os testes cobrem a leitura das respostas das duas lojas, o caso em que uma loja fica fora do ar, a gravação sem duplicar, a regra do alerta (dispara, não repete, volta a disparar), a mensagem enviada ao Discord nos dois idiomas, as tabelas do dashboard, a migração do esquema antigo e a ocultação da senha nos logs. Com `TEST_DATABASE_URL` definido, o fluxo e a migração também rodam num PostgreSQL de verdade, num schema temporário que é apagado no fim.
+Os testes cobrem a leitura das respostas das duas lojas, o caso em que uma loja fica fora do ar, a gravação sem duplicar, a regra do alerta (dispara, não repete, volta a disparar), a mensagem enviada ao Discord nos dois idiomas, as verificações de problemas na coleta e a regra de não repetir o aviso, as tabelas do dashboard, a migração do esquema antigo e a ocultação da senha nos logs. Com `TEST_DATABASE_URL` definido, o fluxo e a migração também rodam num PostgreSQL de verdade, num schema temporário que é apagado no fim.
 
