@@ -74,6 +74,7 @@ with st.sidebar:
         format_func=lambda k: t(lang, f"source_{k}"),
         label_visibility="collapsed",
     )
+    st.query_params["source"] = source
     if "real" not in sources:
         st.caption(t(lang, "no_real_db"))
 
@@ -155,7 +156,8 @@ st.dataframe(
 )
 
 st.subheader(t(lang, "history"))
-chosen = st.selectbox(t(lang, "game"), sorted(df["game"].unique()))
+# Fixed key: the label changes with the language, and without a key the chosen game would reset.
+chosen = st.selectbox(t(lang, "game"), sorted(df["game"].unique()), key="chart_game")
 series = df[df["game"] == chosen]
 line = (
     alt.Chart(series)
