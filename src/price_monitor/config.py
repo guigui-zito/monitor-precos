@@ -3,7 +3,9 @@ from __future__ import annotations
 import os
 import tomllib
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[2]
 GAMES_FILE = ROOT / "games.toml"
@@ -12,6 +14,7 @@ DEFAULT_DB = ROOT / "data" / "prices.db"
 SAMPLE_DB = ROOT / "sample" / "sample.db"
 
 LANGUAGES = ("en", "pt")
+TIMEZONE = ZoneInfo("America/Sao_Paulo")
 
 
 @dataclass(frozen=True)
@@ -20,6 +23,11 @@ class Game:
     steam_appid: int | None
     gog_slug: str | None
     threshold_cents: int | None
+
+
+def today(now: datetime | None = None) -> date:
+    """The day in São Paulo: GitHub's runners are on UTC, where an evening run is already tomorrow."""
+    return (now or datetime.now(UTC)).astimezone(TIMEZONE).date()
 
 
 def to_cents(value: float | int | str) -> int:

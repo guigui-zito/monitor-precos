@@ -17,21 +17,36 @@ def load_prices(engine: Engine) -> pd.DataFrame:
     return df.drop(columns=["price_cents", "base_price_cents"]).sort_values(["game", "store", "day"])
 
 
-def latest(df: pd.DataFrame) -> pd.DataFrame:
-    return df.groupby(["game", "store"], as_index=False).last()
+def current_prices(df: pd.DataFrame) -> pd.DataFrame:
+    """Only the last run counts as current: a price missing from it may no longer be on offer."""
+    return df[df["day"] == df["day"].max()]
+
+
+def thresholds(games: list[Game]) -> dict[str, float]:
+    return {g.name: g.threshold_cents / 100 for g in games if g.threshold_cents is not None}
+
+
+def current_deals(df: pd.DataFrame, games: list[Game]) -> pd.DataFrame:
+    current = current_prices(df)
+    deals = current.assign(threshold=current["game"].map(thresholds(games)).astype(float))
+    deals = deals[deals["price"] <= deals["threshold"]]
+    return deals.sort_values(["discount_pct", "game", "store"], ascending=[False, True, True], ignore_index=True)
 
 
 def compare_stores(df: pd.DataFrame, games: list[Game]) -> pd.DataFrame:
     if df.empty:
         return pd.DataFrame()
-    table = latest(df).pivot(index="game", columns="store", values="price")
-    stores = list(table.columns)
-    table["cheapest_store"] = table[stores].idxmin(axis=1)
+    table = current_prices(df).pivot(index="game", columns="store", values="price")
+    stores = sorted(df["store"].unique())
+    # A tracked game that is out of the last run stays listed, with its history but no current price.
+    tracked = {g.name for g in games} & set(df["game"])
+    table = table.reindex(index=sorted(tracked | set(table.index)), columns=stores).rename_axis("game")
     table["cheapest_price"] = table[stores].min(axis=1)
+    cheapest = table[stores].eq(table["cheapest_price"], axis=0)
+    table["cheapest_store"] = [" / ".join(s for s in stores if row[s]) for _, row in cheapest.iterrows()]
     table["difference"] = (table[stores].max(axis=1) - table["cheapest_price"]).where(table[stores].count(axis=1) > 1)
     table["historical_low"] = df.groupby("game")["price"].min()
-    thresholds = {g.name: (g.threshold_cents / 100 if g.threshold_cents is not None else None) for g in games}
-    table["threshold"] = table.index.map(thresholds)
+    table["threshold"] = table.index.map(thresholds(games)).astype(float)
     table["below_threshold"] = table["cheapest_price"] <= table["threshold"]
     return table.reset_index().sort_values("game")
 

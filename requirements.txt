@@ -114,6 +114,7 @@ typing-extensions==4.16.0
 tzdata==2026.6
     # via
     #   pandas
+    #   price-monitor
     #   psycopg
     #   python-dateutil
 urllib3==2.8.0

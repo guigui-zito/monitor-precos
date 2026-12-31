@@ -9,11 +9,11 @@ from __future__ import annotations
 
 import random
 import sys
-from datetime import date, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 from . import db
-from .config import SAMPLE_DB, database_target, load_games
+from .config import SAMPLE_DB, database_target, load_games, today
 from .stores import Price
 
 DAYS = 90
@@ -54,7 +54,7 @@ def main() -> int:
     rng = random.Random(42)
     games = load_games()
     real = real_base_prices()
-    today = date.today()
+    last_day = today()
 
     if SAMPLE_DB.exists():
         SAMPLE_DB.unlink()
@@ -69,7 +69,7 @@ def main() -> int:
             base, url = real.get((game.name, store), (rng.choice([3999, 5999, 7999, 12999, 19999]), "https://example.com"))
             # Some sales start on the last day so the price-drop table has something to show.
             for i, (price, discount) in enumerate(simulate(base, rng, sale_on_last_day=rng.random() < 0.3)):
-                day = today - timedelta(days=DAYS - 1 - i)
+                day = last_day - timedelta(days=DAYS - 1 - i)
                 db.save_prices(engine, [Price(game.name, store, price, base, discount, url)], day)
                 total += 1
     engine.dispose()

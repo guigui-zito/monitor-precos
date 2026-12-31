@@ -33,6 +33,13 @@ class StoreError(Exception):
     pass
 
 
+def describe_error(e: Exception) -> str:
+    """Parsing errors such as KeyError('final') say nothing on their own."""
+    if isinstance(e, (StoreError, httpx.HTTPError)):
+        return str(e) or type(e).__name__
+    return f"unexpected response: {type(e).__name__}: {e}"
+
+
 def new_client(transport: httpx.BaseTransport | None = None) -> httpx.Client:
     return httpx.Client(
         headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
@@ -89,31 +96,46 @@ def _parse_steam(game: Game, item: dict) -> Price | None:
 
 
 def fetch_gog(client: httpx.Client, games: list[Game]) -> tuple[list[Price], list[str]]:
+    """One request per game, so one failure only costs that game. Raises if every request failed."""
     prices: list[Price] = []
     warnings: list[str] = []
+    errors: list[str] = []
+    answered = False
     for game in games:
         if not game.gog_slug:
             continue
-        resp = client.get(
-            "https://catalog.gog.com/v1/catalog",
-            params={
-                "limit": 48,
-                "query": f"like:{_search_term(game.name)}",
-                "productType": "in:game,pack",
-                "countryCode": "BR",
-                "currencyCode": "BRL",
-            },
-        )
-        if resp.status_code != 200:
-            raise StoreError(f"GOG returned HTTP {resp.status_code}")
-        products = (resp.json() or {}).get("products") or []
-        product = next((p for p in products if p.get("slug") == game.gog_slug), None)
-        price = _parse_gog(game, product) if product else None
+        try:
+            price = _fetch_gog_game(client, game)
+        except Exception as e:
+            errors.append(describe_error(e))
+            warnings.append(f"GOG: {game.name} failed ({errors[-1]})")
+            continue
+        answered = True
         if price is None:
             warnings.append(f"GOG: no price for {game.name} (slug {game.gog_slug})")
         else:
             prices.append(price)
+    if errors and not answered:
+        raise StoreError(errors[-1])
     return prices, warnings
+
+
+def _fetch_gog_game(client: httpx.Client, game: Game) -> Price | None:
+    resp = client.get(
+        "https://catalog.gog.com/v1/catalog",
+        params={
+            "limit": 48,
+            "query": f"like:{_search_term(game.name)}",
+            "productType": "in:game,pack",
+            "countryCode": "BR",
+            "currencyCode": "BRL",
+        },
+    )
+    if resp.status_code != 200:
+        raise StoreError(f"GOG returned HTTP {resp.status_code}")
+    products = (resp.json() or {}).get("products") or []
+    product = next((p for p in products if p.get("slug") == game.gog_slug), None)
+    return _parse_gog(game, product) if product else None
 
 
 def _search_term(name: str) -> str:

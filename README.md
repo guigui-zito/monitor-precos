@@ -22,7 +22,7 @@ Collects the prices of a list of PC games on **Steam** and **GOG** every day, ke
 - Hands-off: it runs daily on GitHub Actions and stays online on free tiers (GitHub, Neon, Streamlit Community Cloud), with no computer left on.
 - One Discord message when there's a deal, not a daily report to read. On the first real run it flagged Cyberpunk 2077 at R$ 59.97 on Steam, R$ 139.93 less than on GOG.
 - Problems surface on their own: a store that fails or a suspicious price shows up in Discord once, instead of silently missing from the history.
-- 29 automated tests, including the database flow and migration against a real PostgreSQL in CI.
+- 62 automated tests, including the dashboard itself in both languages and the database flow and migration against a real PostgreSQL in CI.
 
 ## How it works
 
@@ -37,17 +37,20 @@ GitHub Actions (every 6 hours) ── headless browser visit ──▶ dashboard
 ```
 
 - **Collects** prices in BRL from the stores' public JSON endpoints, with no HTML scraping. Neither store's robots.txt blocks these addresses. It's a handful of requests per day: one for all Steam games and one per game on GOG.
-- **Stores** one price per game, store and day. Running the collection again on the same day updates the record instead of duplicating it.
+- **Stores** one price per game, store and day, dated in São Paulo time. Running the collection again on the same day updates the record instead of duplicating it.
 - **Shows** on the dashboard:
+  - current deals at the top: every price from the last run at or below your threshold, with a link to the store;
   - indicators: games tracked, drops in the last run, how many are below the threshold and the biggest current discount;
   - price drops since the previous run, flagging the lowest price ever seen;
-  - store comparison: where it's cheapest, the difference, the historical low and your threshold;
+  - store comparison: where it's cheapest (both stores when they tie), the difference, the historical low and your threshold;
   - a price history chart for each game, with the threshold drawn on it.
-- **Alerts on Discord** when the price is at or below the threshold. The alert doesn't repeat every day: it fires again only when the price drops further or goes back above the threshold and crosses it again. Alerts are in English by default or Portuguese with `ALERT_LANGUAGE=pt`.
+
+  Only the last run counts as current: a price a store stopped returning stays in the history but is not compared. If the collection itself stops for more than two days, the dashboard says so.
+- **Alerts on Discord** when the price is at or below the threshold. The alert doesn't repeat every day: it fires again only when the price drops further or goes back above the threshold and crosses it again. Discord takes 10 alerts per message, so longer lists go out in several, and only what Discord accepted is marked as sent; the rest is tried again on the next run. Alerts are in English by default or Portuguese with `ALERT_LANGUAGE=pt`.
 
   <img src="docs/alerta-discord-steam.png" alt="Discord alert: Cyberpunk 2077 on Steam" width="400"> <img src="docs/alerta-discord-gog.png" alt="Discord alert: The Witcher 3 on GOG" width="400">
-- **Keeps working** if a store is down: the other store is still collected. If no store answers, the run fails and GitHub sends an email.
-- **Reports collection issues** on Discord: a store that failed, a price of zero, a drop of more than 90% from the last stored price, or a game that didn't come back from a store. Each issue is sent once, and again only if it clears and comes back.
+- **Keeps working** if a store is down: the other store is still collected, and one failed GOG request only costs that game. If no store answers, the run fails and GitHub sends an email.
+- **Reports collection issues** on Discord: a store that failed, a price of zero, a drop of more than 90% from the last stored price, or a game that didn't come back from a store. Each issue is sent once, and again only if it clears and comes back. A price of zero is reported but never stored or treated as a deal.
 - **Keeps the dashboard awake.** Streamlit Community Cloud puts apps to sleep after 12 hours without traffic, and a plain HTTP request doesn't count. A workflow opens the dashboard in a headless browser every 6 hours and clicks the wake-up button when needed.
 
 ### Security
@@ -58,7 +61,7 @@ GitHub Actions (every 6 hours) ── headless browser visit ──▶ dashboard
 
 ## Stack
 
-Python 3.11+, httpx, PostgreSQL (Neon) and SQLite, SQLAlchemy, pandas, Streamlit, Altair, pytest, uv, GitHub Actions.
+Python 3.11+, httpx, PostgreSQL (Neon) and SQLite, SQLAlchemy, pandas, Streamlit, Altair, pytest, ruff, uv, GitHub Actions.
 
 ## Deploying to the cloud
 
@@ -74,7 +77,7 @@ Python 3.11+, httpx, PostgreSQL (Neon) and SQLite, SQLAlchemy, pandas, Streamlit
 
 The dashboard opens in English; `?lang=pt` opens it in Portuguese and `?source=sample` opens the sample data.
 
-The [Tests](.github/workflows/tests.yml) workflow runs the suite on every push, including against a real PostgreSQL.
+The [Tests](.github/workflows/tests.yml) workflow runs ruff and the test suite on every push, including against a real PostgreSQL.
 
 ## Running locally (Windows)
 
@@ -117,7 +120,7 @@ src/monitor_precos/dashboard.py   entrypoint kept for the existing Streamlit Clo
 tests/          pytest; stores and Discord are mocked, no internet access
 .github/workflows/
   collect.yml   daily collection
-  tests.yml     tests on every push, with PostgreSQL
+  tests.yml     ruff and tests on every push, with PostgreSQL
   keep-awake.yml  dashboard visit every 6 hours
 ```
 
@@ -129,6 +132,7 @@ The first version of the project used Portuguese table and column names. `db.con
 
 ```
 uv run pytest
+uv run ruff check
 ```
 
-The tests cover parsing both stores' responses, a store being down, saving without duplicates, the alert rule (fires, doesn't repeat, fires again), the Discord message in both languages, the collection issue checks and their deduplication, the dashboard tables, the legacy schema migration and hiding the password in logs. With `TEST_DATABASE_URL` set, the flow and the migration also run against a real PostgreSQL, in a temporary schema dropped at the end.
+The tests cover parsing both stores' responses, a store being down or changing its format, saving without duplicates, the alert rule (fires, doesn't repeat, fires again), batches and refused messages, zero prices, the Discord message in both languages, the collection issue checks and their deduplication, the dashboard tables, the dashboard running headless in both languages (Streamlit `AppTest`), the legacy schema migration and hiding the password in logs. With `TEST_DATABASE_URL` set, the flow and the migration also run against a real PostgreSQL, in a temporary schema dropped at the end.

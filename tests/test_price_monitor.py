@@ -314,7 +314,8 @@ def test_legacy_schema_migration_on_postgres_keeps_read_only_grants(postgres):
         create_schema(postgres)
         check_migrated(postgres)
         with postgres.connect() as c:
-            index_names = {r[0] for r in c.execute(sa.text("SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()"))}
+            indexes = c.execute(sa.text("SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()"))
+            index_names = {r[0] for r in indexes}
             assert {"prices_pkey", "alerts_pkey"} <= index_names
             granted = c.execute(
                 sa.text("SELECT has_table_privilege(:role, 'prices', 'SELECT')"), {"role": role}

@@ -16,6 +16,8 @@ from .config import Game
 from .i18n import brl_cents, t
 from .stores import Price
 
+MAX_EMBEDS = 10  # Discord rejects a message with more
+
 
 @dataclass(frozen=True)
 class Alert:
@@ -39,7 +41,7 @@ def should_alert(engine: Engine, game: Game, price: Price, day: date) -> bool:
 
 def build_message(alerts: list[Alert], lang: str = "en") -> dict:
     embeds = []
-    for a in alerts[:10]:  # Discord accepts at most 10 embeds per message
+    for a in alerts:
         p = a.price
         lines = [t(lang, "alert_price", price=brl_cents(p.price_cents, lang), store=p.store)]
         if p.discount_pct:

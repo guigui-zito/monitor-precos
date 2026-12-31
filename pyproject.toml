@@ -6,11 +6,12 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "httpx>=0.27",
-    "streamlit>=1.40",
+    "streamlit>=1.68",
     "pandas>=2.2",
     "altair>=5",
     "sqlalchemy>=2.0",
     "psycopg[binary]>=3.2",
+    "tzdata; sys_platform == 'win32'",
 ]
 
 [project.scripts]
@@ -20,6 +21,7 @@ generate-sample = "price_monitor.sample:main"
 [dependency-groups]
 dev = [
     "pytest>=8",
+    "ruff>=0.14",
 ]
 
 [build-system]
@@ -28,6 +30,12 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/price_monitor"]
+
+[tool.ruff]
+line-length = 130
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

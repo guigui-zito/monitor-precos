@@ -11,11 +11,11 @@ from datetime import date
 import httpx
 
 from . import db
-from .alerts import Alert, build_message, send_discord, should_alert
-from .config import alert_language, database_target, describe_target, load_env, load_games
+from .alerts import MAX_EMBEDS, Alert, build_message, send_discord, should_alert
+from .config import alert_language, database_target, describe_target, load_env, load_games, today
 from .health import Issue, build_health_message, describe, find_issues, new_issues, remember_open_issues
 from .i18n import brl_cents, t
-from .stores import STORES, Price, StoreError, new_client, steam_cover
+from .stores import STORES, Price, describe_error, new_client, steam_cover
 
 
 def fetch_all(client: httpx.Client, games) -> tuple[list[Price], list[str], dict[str, str]]:
@@ -26,9 +26,10 @@ def fetch_all(client: httpx.Client, games) -> tuple[list[Price], list[str], dict
     for name, fetch in STORES.items():
         try:
             p, w = fetch(client, games)
-        except (StoreError, httpx.HTTPError, ValueError) as e:
-            failed[name] = str(e)
-            warnings.append(f"{name}: failed ({e})")
+        # The payloads are undocumented, so a change can surface as any exception type.
+        except Exception as e:
+            failed[name] = describe_error(e)
+            warnings.append(f"{name}: failed ({failed[name]})")
             continue
         prices.extend(p)
         warnings.extend(w)
@@ -57,6 +58,24 @@ def report_issues(engine, issues: list[Issue], webhook: str, lang: str, enabled:
     remember_open_issues(engine, [i for i in issues if i not in unsent])
 
 
+def send_alerts(engine, alerts: list[Alert], webhook: str, lang: str, day: date) -> bool:
+    """Only delivered alerts are recorded, so the next run retries the others."""
+    ok = True
+    for i in range(0, len(alerts), MAX_EMBEDS):
+        batch = alerts[i : i + MAX_EMBEDS]
+        names = ", ".join(f"{a.game.name} ({a.price.store})" for a in batch)
+        try:
+            send_discord(webhook, build_message(batch, lang))
+        except (httpx.HTTPError, RuntimeError) as e:
+            print(f"Failed to send the alert for {names}: {e}")
+            ok = False
+            continue
+        for a in batch:
+            db.record_alert(engine, a.game.name, a.price.store, day, a.price.price_cents)
+        print(f"Alert sent to Discord: {names}")
+    return ok
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="collect", description=__doc__)
     parser.add_argument("--no-alert", action="store_true", help="only collect and store, no Discord alert")
@@ -78,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     games = load_games()
-    today = date.today()
+    day = today()
     with new_client() as client:
         prices, warnings, failed = fetch_all(client, games)
 
@@ -89,10 +108,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     # Alerts and issues are decided before saving today, so they compare against the previous history.
-    issues = find_issues(games, prices, failed, db.prices_before(engine, today))
+    issues = find_issues(games, prices, failed, db.prices_before(engine, day))
+    # Zero is a store glitch, not a deal: stored or alerted, it would become the price to beat.
+    prices = [p for p in prices if p.price_cents > 0]
     by_name = {g.name: g for g in games}
-    alerts = [Alert(by_name[p.game], p) for p in prices if should_alert(engine, by_name[p.game], p, today)]
-    db.save_prices(engine, prices, today)
+    alerts = [Alert(by_name[p.game], p) for p in prices if should_alert(engine, by_name[p.game], p, day)]
+    db.save_prices(engine, prices, day)
     if alerts and not args.no_alert:
         with new_client() as client:
             alerts = [
@@ -102,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
                 for a in alerts
             ]
 
-    print(f"{today.isoformat()}: {len(prices)} prices saved to {target}")
+    print(f"{day.isoformat()}: {len(prices)} prices saved to {target}")
     for p in sorted(prices, key=lambda p: (p.game, p.store)):
         discount = f"  (-{p.discount_pct}%)" if p.discount_pct else ""
         print(f"  {p.game:<34} {p.store:<6} {brl_cents(p.price_cents, 'en'):>12}{discount}")
@@ -110,23 +131,17 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  warning: {w}")
     report_issues(engine, issues, webhook, lang, enabled=not args.no_alert)
 
+    alerts_ok = True
     if alerts and not args.no_alert:
         if not webhook:
             print(f"{len(alerts)} game(s) below threshold, but DISCORD_WEBHOOK_URL is not set.")
         else:
-            try:
-                send_discord(webhook, build_message(alerts, lang))
-            except (httpx.HTTPError, RuntimeError) as e:
-                print(f"Failed to send the alert: {e}")
-                return 1
-            for a in alerts:
-                db.record_alert(engine, a.game.name, a.price.store, today, a.price.price_cents)
-            print(f"Alert sent to Discord: {', '.join(f'{a.game.name} ({a.price.store})' for a in alerts)}")
+            alerts_ok = send_alerts(engine, alerts, webhook, lang, day)
     elif not alerts:
         print("No new game below threshold.")
 
     engine.dispose()
-    return 0 if prices else 1
+    return 0 if prices and alerts_ok else 1
 
 
 if __name__ == "__main__":
